@@ -1,31 +1,30 @@
-# Intercettare ATK HUB via chrome://inspect (Windows) + snippet console
+# Intercepting ATK HUB via chrome://inspect (Windows) + a console snippet
 
-Dato che F12 non apre le DevTools dentro ATK HUB, usiamo Chrome vero su
-Windows per collegarci al processo di debug remoto che hai già avviato
-(porta 9222) — dalla stessa macchina Windows funziona senza problemi di rete
-(il blocco era solo tra WSL e Windows).
+F12 does not open DevTools inside ATK HUB, so use real Chrome on Windows to
+attach to the remote debugging process started earlier (port 9222). From the
+same Windows machine this works with no networking issues — the blocker was
+only between WSL and Windows.
 
-## 1. Apri chrome://inspect
+## 1. Open chrome://inspect
 
-- Apri **Google Chrome** su Windows (non serve chiuderlo/riaprire nulla
-  di ATK HUB, deve restare aperto con `--remote-debugging-port=9222`)
-- Vai all'indirizzo: `chrome://inspect/#devices`
-- Dovresti vedere, sotto "Remote Target", una o più pagine/finestre di
-  ATK HUB elencate (con URL tipo `https://hub.atk.pro/...` o simile,
-  oppure `file://.../index.html`)
-- Clicca **"inspect"** sotto la voce principale (probabilmente quella con
-  il titolo della finestra principale dell'app, non popup secondari)
+- Open **Google Chrome** on Windows (ATK HUB must stay open, running with
+  `--remote-debugging-port=9222`)
+- Go to: `chrome://inspect/#devices`
+- Under "Remote Target" you should see one or more ATK HUB pages/windows
+  listed (with a URL like `https://hub.atk.pro/...` or `file://.../index.html`)
+- Click **"inspect"** under the main entry (the one titled like the app's
+  main window, not a secondary popup)
 
-Si apre una finestra DevTools "vera" collegata al renderer di ATK HUB.
+A real DevTools window opens, attached to ATK HUB's renderer.
 
-## 2. Vai nella tab Console
+## 2. Go to the Console tab
 
-## 3. Incolla questo snippet e premi Invio
+## 3. Paste this snippet and press Enter
 
 ```js
 (() => {
   const { ipcRenderer } = window.require('electron');
-  if (ipcRenderer.__atkHooked) { console.log('già agganciato'); return; }
+  if (ipcRenderer.__atkHooked) { console.log('already hooked'); return; }
   ipcRenderer.__atkHooked = true;
 
   const origInvoke = ipcRenderer.invoke.bind(ipcRenderer);
@@ -59,30 +58,30 @@ Si apre una finestra DevTools "vera" collegata al renderer di ATK HUB.
     });
   };
 
-  console.log('%cATK HUB IPC hook installato.', 'color: white; background: green; padding: 2px 6px;');
+  console.log('%cATK HUB IPC hook installed.', 'color: white; background: green; padding: 2px 6px;');
 })();
 ```
 
-Dovresti vedere subito in console un messaggio verde "ATK HUB IPC hook
-installato." Se invece vedi un errore tipo `window.require is not a
-function`, dimmelo subito (vuol dire che questa finestra specifica non ha
-`nodeIntegration` abilitato e serve agganciarsi a un'altra finestra/target
-dalla lista di chrome://inspect).
+A green "ATK HUB IPC hook installed." message should appear immediately. An
+error like `window.require is not a function` means that particular window
+does not have `nodeIntegration` enabled — attach to a different
+window/target from the chrome://inspect list.
 
-## 4. Usa l'app normalmente
+## 4. Use the app normally
 
-Con la console ancora aperta:
-1. Vai nella sezione schermino pixel di ATK HUB
-2. Cambia animazione (da una preimpostata a un'altra)
-3. Se possibile, prova a modificare un colore o un parametro custom
+With the console still open:
+1. Go to ATK HUB's dot-matrix screen section
+2. Switch animation (from one preset to another)
+3. If possible, change a colour or a custom parameter
 
-Ogni azione dovrebbe generare righe `[IPC->]` / `[IPC<-]` in console.
+Each action should produce `[IPC->]` / `[IPC<-]` lines in the console.
 
-## 5. Copiami l'output
+## 5. Collect the output
 
-- Tasto destro nella console → "Save as..." per salvare tutto il log, **oppure**
-- Seleziona le righe rilevanti e incollamele direttamente in chat
+- Right click in the console → "Save as..." to save the whole log, **or**
+- Select the relevant lines and copy them out
 
-Mi servono soprattutto le righe con nomi di canale che contengono parole
-tipo `hid`, `screen`, `lcd`, `dot`, `image`, `pic`, `write`, `send` — ma
-mandami pure tutto, filtro io.
+`scripts/parse_ipc_log.py` parses that pasted output. The interesting lines
+are the ones whose channel names contain words like `hid`, `screen`, `lcd`,
+`dot`, `image`, `pic`, `write`, `send` — but the parser copes with the whole
+log, so there is no need to filter by hand.

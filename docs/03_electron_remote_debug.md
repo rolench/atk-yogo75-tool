@@ -1,86 +1,80 @@
-# Intercettare ATK HUB (Electron) via remote debugging (metodo preferito)
+# Intercepting ATK HUB (Electron) via remote debugging
 
-## Perché questo metodo invece di Wireshark
+## Why this instead of Wireshark
 
-Analizzando il bundle JS pubblico di hub.atk.pro (la versione web di ATK HUB)
-ho scoperto che:
+Static analysis of the public JS bundle of hub.atk.pro (the web build of
+ATK HUB) turned up the following:
 
-- Vendor ID ATK = **14139 (0x373B)**, canale di configurazione vendor-specific
-  su usagePage **0xFF60 (65376)**, usage **0x61 (97)**.
-- Esiste una libreria di framing generica condivisa da tutti i prodotti ATK
-  con report HID da **64 byte**, retry=10, timeout=100ms, con un frame index,
-  un meccanismo di ACK e un checksum (nomi trovati nel codice:
+- ATK Vendor ID = **14139 (0x373B)**, vendor-specific configuration channel
+  on usagePage **0xFF60 (65376)**, usage **0x61 (97)**.
+- There is a generic framing library shared by every ATK product, using
+  **64-byte** HID reports, retries=10, timeout=100ms, with a frame index,
+  an ACK mechanism and a checksum (names found in the code:
   `splitFrame`, `extractFrameData`, `isAckFrame`, `setChecksum`).
-- La logica di codifica immagine (`getLcdProfile`, `buildStaticImagePixelData`,
+- The image-encoding logic (`getLcdProfile`, `buildStaticImagePixelData`,
   `writeDynamicImagePixelData`, `generateDynamicImageFileHeader`,
-  `getDynamicImageFrameSize`) sembra vivere nello stesso bundle JS condiviso
-  tra la versione web e quella desktop (Electron).
-- La versione web pura (browser normale) **non riesce a parlare con
-  l'hardware**: usa un oggetto `HostServices` che, fuori da Electron, è solo
-  un fallback che rifiuta tutto ("HostServices not initialized, using
-  fallback"). La build desktop invece inietta un vero bridge IPC verso il
-  processo Electron principale, che parla con l'hardware per davvero.
+  `getDynamicImageFrameSize`) appears to live in the same JS bundle, shared
+  between the web and desktop (Electron) builds.
+- The pure web build (in a normal browser) **cannot talk to the hardware**:
+  it goes through a `HostServices` object which, outside Electron, is just a
+  fallback that refuses everything ("HostServices not initialized, using
+  fallback"). The desktop build instead injects a real IPC bridge to the
+  Electron main process, which does talk to the hardware.
 
-Quindi: **la stessa logica di codifica immagine che vogliamo osservare gira
-dentro ATK HUB desktop**, nel suo processo "renderer" (che è essenzialmente
-Chrome). Se apriamo una connessione DevTools verso quel renderer, possiamo
-intercettare le chiamate IPC/HID direttamente dal vero software, mentre lo
-usi normalmente tu - senza Wireshark, senza USBPcap.
+So: **the very image-encoding logic we want to observe runs inside desktop
+ATK HUB**, in its renderer process (essentially Chrome). Opening a DevTools
+connection to that renderer lets us intercept the IPC/HID calls straight
+from the real software, while it is used normally — no Wireshark, no
+USBPcap.
 
-## Passaggi
+## Steps
 
-### 1. Trova l'eseguibile di ATK HUB
+### 1. Locate the ATK HUB executable
 
-Di solito qualcosa come:
+Usually something like:
 ```
-C:\Users\<TUO-UTENTE>\AppData\Local\Programs\ATK HUB\ATK HUB.exe
+C:\Users\<YOUR-USER>\AppData\Local\Programs\ATK HUB\ATK HUB.exe
 ```
-Verifica il nome esatto del file `.exe` in quella cartella (fammi sapere
-cosa trovi se non è ovvio).
+Check the exact `.exe` name in that folder.
 
-### 2. Chiudi ATK HUB completamente
+### 2. Close ATK HUB completely
 
-Controlla anche l'icona nella system tray (barra in basso a destra) e fai
-"Esci"/"Quit", non solo chiudere la finestra.
+Check the system tray too and choose "Quit", not just closing the window.
 
-### 3. Rilancialo con il debugging remoto attivo
+### 3. Relaunch it with remote debugging enabled
 
-Apri PowerShell (non serve amministratore) e lancia:
+In PowerShell (no administrator needed):
 ```
-& "C:\Users\<TUO-UTENTE>\AppData\Local\Programs\ATK HUB\ATK HUB.exe" --remote-debugging-port=9222
+& "C:\Users\<YOUR-USER>\AppData\Local\Programs\ATK HUB\ATK HUB.exe" --remote-debugging-port=9222
 ```
-L'app dovrebbe aprirsi normalmente (nessuna differenza visibile).
+The app should open normally, with no visible difference.
 
-### 4. Verifica che il debugging sia attivo
+### 4. Check that debugging is live
 
-Sempre in PowerShell:
+Still in PowerShell:
 ```
 curl http://localhost:9222/json/version
 ```
-Se risponde con un JSON (es. con "Browser": "Chrome/...") allora funziona.
-Incollami l'output.
+A JSON reply (e.g. containing `"Browser": "Chrome/..."`) means it works.
 
-### 5. Verifica che io possa raggiungerlo da WSL
+### 5. Check whether it is reachable from WSL
 
-Da WSL provo io stesso a connettermi. Se WSL non riesce a raggiungere
-`localhost:9222` di Windows (dipende dalla versione di WSL/rete), potrebbe
-servire:
-```
-curl http://localhost:9222/json/version
-```
-lanciato da dentro WSL per test, oppure ti chiederò l'IP host Windows.
+Depending on the WSL version and networking setup, WSL may not reach
+Windows' `localhost:9222`. Test from inside WSL with the same command; if it
+fails, use the Windows host IP instead, or drive the session from Windows
+(see `04_console_hook_snippet.md`, which is what ended up being used).
 
-### 6. Uso normale dell'app mentre sono collegato
+### 6. Use the app normally while attached
 
-Una volta collegato al renderer via CDP, ti chiederò di:
-- Aprire la sezione schermino pixel in ATK HUB
-- Cambiare animazione / provare a modificare qualcosa
+Once attached to the renderer over CDP:
+- Open the dot-matrix screen section in ATK HUB
+- Switch animation / try editing something
 
-Io intanto registro ogni chiamata HID/IPC osservabile lato JS.
+Every observable HID/IPC call on the JS side gets logged meanwhile.
 
-## Nota di sicurezza
+## Security note
 
-`--remote-debugging-port` espone un endpoint di debug **senza autenticazione**
-sulla porta scelta. Va bene per una sessione di reverse engineering locale e
-temporanea, ma non lasciarlo aperto più del necessario: chiudi l'app (e
-riaprila normalmente, senza il flag) quando abbiamo finito.
+`--remote-debugging-port` exposes a debug endpoint **without any
+authentication** on the chosen port. That is acceptable for a local,
+temporary reverse-engineering session, but don't leave it open longer than
+needed: close the app and reopen it normally, without the flag, when done.

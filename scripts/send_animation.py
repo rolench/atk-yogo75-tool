@@ -42,23 +42,23 @@ def load_animation(path):
         duration_ms = frame.info.get("duration", 100) or 100
         frames.append((frame_to_pixel_buffer(frame), duration_ms / 1000))
     if not frames:
-        raise ValueError(f"Nessun frame trovato in {path}")
+        raise ValueError(f"No frames found in {path}")
     return frames
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("animation", help="file GIF (animata o statica)")
+    parser.add_argument("animation", help="GIF file (animated or static)")
     parser.add_argument("--vid", type=lambda x: int(x, 0), default=0x373B)
     parser.add_argument("--pid", type=lambda x: int(x, 0), required=True)
-    parser.add_argument("--once", action="store_true", help="riproduci una sola volta invece di ripetere in loop")
+    parser.add_argument("--once", action="store_true", help="play once instead of looping")
     parser.add_argument("--fps-cap", type=float, default=10.0,
-                         help="limite massimo di frame/sec da inviare via USB (default 10, per non saturare il canale)")
+                         help="cap on frames/sec sent over USB (default 10, to avoid saturating the channel)")
     args = parser.parse_args()
 
     frames = load_animation(args.animation)
     min_delay = 1.0 / args.fps_cap
-    print(f"Caricati {len(frames)} frame da {args.animation}.")
+    print(f"Loaded {len(frames)} frames from {args.animation}.")
 
     with AtkDotScreen(vid=args.vid, pid=args.pid) as screen:
         screen.send_ping()
@@ -70,7 +70,7 @@ def main():
                 if args.once:
                     break
         except KeyboardInterrupt:
-            print("\nInterrotto (l'ultimo frame resta visibile sullo schermino).")
+            print("\nStopped (the last frame stays on the screen).")
 
 
 if __name__ == "__main__":

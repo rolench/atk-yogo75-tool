@@ -1,315 +1,314 @@
 # ATK Yogo 75 Pro — Custom Pixel Screen Animation Tool
 
-Toolkit per caricare animazioni custom sullo schermino pixel (6x6) della
-ATK Yogo 75 Pro, dato che ATK HUB permette solo poche animazioni preset e
-VIA non è supportato per questo modello.
+Toolkit for loading custom animations onto the 6x6 pixel screen of the
+ATK Yogo 75 Pro, given that ATK HUB only offers a handful of preset
+animations and VIA is not supported on this model.
 
-## Stato: FUNZIONANTE — verificato su hardware reale
+## Status: WORKING — verified on real hardware
 
-Protocollo reverse-engineered da cattura Wireshark reale, verificato
-byte-per-byte (`send_image.py --selftest`) e **testato con successo sulla
-tastiera vera** (schermo acceso in verde pieno tramite `send_image.py`).
+Protocol reverse-engineered from a real Wireshark capture, verified byte by
+byte (`send_image.py --selftest`) and **tested successfully on the actual
+keyboard** (animations seen running on the screen).
 
-| Componente | Stato | File |
+| Component | Status | File |
 |---|---|---|
-| Invio immagine statica custom via HID | ✅ **Funzionante, testato su hardware reale** | `scripts/send_image.py` |
-| Riproduzione animazione (GIF) via HID | ✅ **Funzionante** (loop lato host, vedi limitazioni sotto) | `scripts/send_animation.py` |
-| Animazioni procedurali brevi per hook Claude Code | ✅ **Funzionante, viste sullo schermino reale** | `scripts/atk_anim.py` |
-| Lancio non bloccante da hook Claude Code | ✅ Funzionante (poche decine di ms per hook) | `hooks/atk-hook.sh` |
-| Coordinamento tra più sessioni Claude aperte | ✅ Funzionante, testato con 2 sessioni | `.state/sessions/` |
-| Conversione immagine/GIF → pixel raw (per usi generici) | ✅ Funzionante, testato | `scripts/image_to_frames.py` |
-| Enumerazione dispositivi HID | ✅ Funzionante | `scripts/find_device.py` |
-| Diagnostico "il canale è raggiungibile?" (USB vs BT) | ✅ Funzionante, usato per il verdetto BT | `scripts/check_channel.py` |
-| Analisi cattura Wireshark → pacchetti HID | ✅ Funzionante | `scripts/analyze_capture.py` |
-| Parsing log console (hook IPC su ATK HUB) | ✅ Funzionante | `scripts/parse_ipc_log.py` |
+| Send a custom static image over HID | ✅ **Working, tested on real hardware** | `scripts/send_image.py` |
+| Play an animation (GIF) over HID | ✅ **Working** (host-side loop, see limitations) | `scripts/send_animation.py` |
+| Short procedural animations for Claude Code hooks | ✅ **Working, seen on the real screen** | `scripts/atk_anim.py` |
+| Non-blocking launch from Claude Code hooks | ✅ Working (tens of ms per hook) | `hooks/atk-hook.sh` |
+| Coordination across several Claude sessions | ✅ Working, tested with 2 sessions | `.state/sessions/` |
+| Image/GIF → raw pixel conversion (general use) | ✅ Working, tested | `scripts/image_to_frames.py` |
+| HID device enumeration | ✅ Working | `scripts/find_device.py` |
+| "Is the channel reachable?" diagnostic (USB vs BT) | ✅ Working, used for the Bluetooth verdict | `scripts/check_channel.py` |
+| Wireshark capture → HID packet analysis | ✅ Working | `scripts/analyze_capture.py` |
+| Console log parsing (IPC hook on ATK HUB) | ✅ Working | `scripts/parse_ipc_log.py` |
 
-Dati confermati:
-- Vendor ID ATK: **0x373B (14139)**, PID Yogo 75 Pro: **0x119B**
-- Canale di configurazione: usagePage **0xFF60**, usage **0x61** (interface 1)
-- Schermino: griglia **6x6**, **RGB888 row-major**, 108 byte totali
-- Protocollo HID completo documentato in `docs/00_plan.md`
+Confirmed data:
+- ATK Vendor ID: **0x373B (14139)**, Yogo 75 Pro PID: **0x119B**
+- Configuration channel: usagePage **0xFF60**, usage **0x61** (interface 1)
+- Screen: **6x6** grid, **RGB888 row-major**, 108 bytes total
+- Full HID protocol documented in `docs/00_plan.md`
 
-## Limitazioni note
+## Known limitations
 
-- **Nessun comando firmware per animazioni multi-frame** è stato ancora
-  trovato: `send_animation.py` "anima" riinviando ogni frame in sequenza
-  con i tempi giusti, quindi lo script deve restare in esecuzione. Appena
-  lo chiudi, resta visibile l'ultimo frame inviato.
-- **Occhio al reset**: durante lo sviluppo un tentativo con un bug nel
-  contatore di sequenza ha bloccato lo schermino (tastiera e retroilluminazione
-  restavano funzionanti). Risolto con **factory reset** (`FN+ESC+Backspace`
-  per 5 secondi). Lo script ora verifica un ACK ad ogni pacchetto e si
-  ferma subito in caso di anomalia, ma se dovesse ribloccarsi di nuovo
-  questo è il rimedio.
-- Non validato ancora: immagini con trasparenza, dimensioni diverse da 6x6
-  in input (vengono comunque ridimensionate automaticamente).
-- **Perché non si vede niente pur avendo gli ACK**: i pacchetti vengono
-  accettati e confermati dal firmware anche quando lo schermino non li
-  disegna, quindi un ACK non prova nulla di visivo. Due prerequisiti, da
-  impostare in ATK HUB e **confermati sul campo** (2026-08-06: con
-  entrambi sistemati le animazioni si sono viste tutte):
-  (1) **luminosità dello schermino > 0**, (2) **preset del LED matrix su
-  "Custom"** — negli altri 12 preset il firmware disegna la propria
-  animazione e ignora il buffer che scriviamo.
-- **Solo USB: in Bluetooth NON funziona** (verificato 2026-08-06 con
-  `scripts/check_channel.py`, tastiera realmente connessa in BT e
-  funzionante come tastiera). Confronto diretto:
+- **No firmware command for multi-frame animations** has been found yet:
+  `send_animation.py` "animates" by resending each frame in sequence with
+  the right timing, so the script has to stay running. Close it and the last
+  frame sent stays on screen.
+- **Mind the reset**: during development an attempt with a bug in the
+  sequence counter locked the screen up (the keyboard and backlight kept
+  working). Fixed with a **factory reset** (`FN+ESC+Backspace` held for 5
+  seconds). The script now verifies an ACK for every packet and stops at the
+  first anomaly, but if it ever locks up again, that is the remedy.
+- Not validated yet: images with transparency, input sizes other than 6x6
+  (they do get resized automatically).
+- **Why nothing shows up even though you get ACKs**: the firmware accepts
+  and acknowledges packets even when the screen doesn't draw them, so an ACK
+  proves nothing visually. Two prerequisites, set in ATK HUB and **confirmed
+  in practice** (with both fixed, all the animations became visible):
+  (1) **screen brightness > 0**, (2) **LED matrix preset set to "Custom"** —
+  in the other 12 presets the firmware draws its own animation and ignores
+  the buffer we write.
+- **USB only: it does NOT work over Bluetooth** (verified with
+  `scripts/check_channel.py`, with the keyboard genuinely connected over BT
+  and working as a keyboard). Direct comparison:
 
-  | Trasporto | Collection HID esposte | Canale vendor `0xFF60/0x61` |
+  | Transport | HID collections exposed | Vendor channel `0xFF60/0x61` |
   |---|---|---|
-  | USB | 7 (incluse `0xFF60` e `0xFF00`) | ✅ presente, ping ACK |
-  | Bluetooth | 5 (2× tastiera, mouse, system, consumer) | ❌ **assente** |
+  | USB | 7 (including `0xFF60` and `0xFF00`) | ✅ present, ping ACKed |
+  | Bluetooth | 5 (2× keyboard, mouse, system, consumer) | ❌ **absent** |
 
-  In BT la tastiera arriva tramite il servizio standard BLE HID-over-GATT
-  (UUID `00001812-…`) e **non espone alcuna collection vendor**: nessuna
-  `0xFF60`, nemmeno la `0xFF00` che in USB c'è. Non è un problema di
-  permessi o di driver, quel canale proprio non esiste da quel lato, quindi
-  lo schermino non è pilotabile via Bluetooth. Gli hook restano silenziosi
-  (senza errori), come da progetto.
+  Over BT the keyboard arrives through the standard BLE HID-over-GATT
+  service (UUID `00001812-…`) and **exposes no vendor collection at all**:
+  no `0xFF60`, not even the `0xFF00` that exists over USB. This is not a
+  permissions or driver problem — that channel simply does not exist on that
+  side, so the screen cannot be driven over Bluetooth. The hooks stay silent
+  (without errors), by design.
 
-  Nota per chi ripete il test: in BLE Windows riporta il dispositivo come
-  `0000:0000`, non con il VID ATK `0x373B`. Un filtro sul solo VID fa
-  concludere "tastiera non trovata" mentre in realtà è connessa e scrive —
-  `check_channel.py` la riconosce anche dal nome prodotto.
+  Note if you repeat the test: over BLE, Windows reports the device as
+  `0000:0000`, not with ATK's VID `0x373B`. Filtering on VID alone concludes
+  "keyboard not found" while it is in fact connected and typing —
+  `check_channel.py` also matches on the product name.
 
-  Confermato anche dal produttore: **ATK HUB stesso pretende il cavo**, non
-  configura la tastiera in Bluetooth. Quindi non esiste nemmeno un servizio
-  GATT proprietario da reverse-engineerare: quella pista è chiusa.
+  Confirmed by the vendor too: **ATK HUB itself requires a cable** and will
+  not configure the keyboard over Bluetooth. So there isn't even a
+  proprietary GATT service to reverse-engineer: that avenue is closed.
 
-  Sulla tastiera si possono comunque ciclare a mano i preset di animazione
-  con le combinazioni di tasti, ma **solo a mano**: quelle combinazioni le
-  elabora il firmware, l'host non può inviarle.
+  You can still cycle the animation presets by hand with keyboard
+  shortcuts, but **only by hand**: those combos are handled by the firmware,
+  the host cannot send them.
 
-  **Costo dell'assenza, azzerato**: scoprire che il canale non c'è costa
-  ~0,9 s di avvio Python, e senza contromisure quel prezzo si pagherebbe a
-  ogni singolo prompt per tutta una sessione in Bluetooth. Il player quindi
-  lascia un marker `.state/no-device` e l'hook lo rispetta per **60 s**,
-  saltando del tutto il lancio. Verificato in BT reale: dopo il primo
-  tentativo, **zero processi avviati**; allo scadere del minuto riprova, così
-  ricollegando il cavo le animazioni tornano da sole senza fare niente.
-- Il canale regge **~228 frame/s** (misurato: 60 frame in 0.26s), quindi i
-  20 fps usati dalle animazioni sono ampiamente sotto il limite.
+  **The cost of that absence, brought to zero**: discovering the channel
+  isn't there costs ~0.9 s of Python startup, and without a countermeasure
+  that price would be paid on every single prompt for a whole Bluetooth
+  session. So the player leaves a `.state/no-device` marker and the hook
+  honours it for **60 s**, skipping the launch entirely. Verified on real
+  BT: after the first attempt, **zero processes started**; once the minute
+  is up it retries, so plugging the cable back in brings the animations back
+  on its own.
+- The channel sustains **~228 frames/s** (measured: 60 frames in 0.26 s), so
+  the 20 fps used by the animations is comfortably below the limit.
 
-## Uso
+## Usage
 
 ```bash
-# immagine statica
-python3 scripts/send_image.py mia_immagine.png --pid 0x119b
+# static image
+python3 scripts/send_image.py my_image.png --pid 0x119b
 
-# animazione (GIF), riproduzione in loop finché non premi Ctrl+C
-python3 scripts/send_animation.py mia_animazione.gif --pid 0x119b
+# animation (GIF), looping until you press Ctrl+C
+python3 scripts/send_animation.py my_animation.gif --pid 0x119b
 
-# una sola riproduzione
-python3 scripts/send_animation.py mia_animazione.gif --pid 0x119b --once
+# play once
+python3 scripts/send_animation.py my_animation.gif --pid 0x119b --once
 
-# animazione procedurale breve (quelle usate dagli hook)
+# short procedural animation (the ones the hooks use)
 python3 scripts/atk_anim.py think --duration 3
-python3 scripts/atk_anim.py rainbow --duration 2   # test "è viva?"
+python3 scripts/atk_anim.py rainbow --duration 2   # "is it alive?" test
 ```
 
-## Hook Claude Code
+## Claude Code hooks
 
-`hooks/atk-hook.sh <animazione> [secondi] [ripetizioni] [flag...]` lancia
-un'animazione in modo fire-and-forget: parte staccata (`setsid` + redirect
-di tutti e tre gli stream) e lo script torna in poche decine di ms, così la
-sessione non rallenta mai. I redirect servono: senza, Claude Code
-resterebbe in attesa sulle pipe ereditate anche dopo il `setsid`. Se
-la tastiera è assente/addormentata/su Bluetooth l'errore viene ingoiato e
-l'uscita è comunque 0: un hook non deve mai rompere la sessione.
+`hooks/atk-hook.sh <animation> [seconds] [repeats] [flags...]` fires an
+animation in a fire-and-forget way: it starts detached (`setsid` plus
+redirection of all three streams) and the script returns in tens of
+milliseconds, so the session never slows down. The redirects matter: without
+them Claude Code would keep waiting on the inherited pipes even after
+`setsid`. If the keyboard is missing, asleep or on Bluetooth, the error is
+swallowed and the exit status is still 0: a hook must never break the
+session.
 
-### Attivarli e disattivarli
+### Enabling and disabling them
 
-Vanno dichiarati in `~/.claude/settings.json`, sotto la chiave `hooks`.
-**Adatta il percorso** a dove hai clonato il repo — è l'unico percorso da
-sistemare a mano, lo script poi si risolve da solo:
+They are declared in `~/.claude/settings.json`, under the `hooks` key.
+**Adapt the path** to wherever you cloned the repo — that is the only path
+to fix by hand, the script then resolves itself:
 
 ```json
 {
   "hooks": {
-    "SessionStart":     [{"hooks": [{"type": "command", "command": "bash /percorso/del/repo/hooks/atk-hook.sh rainbow 4"}]}],
-    "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "bash /percorso/del/repo/hooks/atk-hook.sh reasoning 300 1 --register"}]}],
-    "Stop":             [{"hooks": [{"type": "command", "command": "bash /percorso/del/repo/hooks/atk-hook.sh done 2 2 --unregister --resume-if-busy"}]}],
-    "SessionEnd":       [{"hooks": [{"type": "command", "command": "bash /percorso/del/repo/hooks/atk-hook.sh unregister"}]}]
+    "SessionStart":     [{"hooks": [{"type": "command", "command": "bash /path/to/repo/hooks/atk-hook.sh rainbow 4"}]}],
+    "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "bash /path/to/repo/hooks/atk-hook.sh reasoning 300 1 --register"}]}],
+    "Stop":             [{"hooks": [{"type": "command", "command": "bash /path/to/repo/hooks/atk-hook.sh done 2 2 --unregister --resume-if-busy"}]}],
+    "SessionEnd":       [{"hooks": [{"type": "command", "command": "bash /path/to/repo/hooks/atk-hook.sh unregister"}]}]
   }
 }
 ```
 
-Diventano attivi al riavvio di Claude Code, o aprendo `/hooks` una volta.
-Per disattivarli basta togliere la chiave `hooks`: gli script restano al
-loro posto e continuano a funzionare da riga di comando.
+They become active when Claude Code restarts, or after opening `/hooks`
+once. To disable them, drop the `hooks` key: the scripts stay where they are
+and keep working from the command line.
 
-Cosa fa ciascuno:
+What each one does:
 
-| Evento | Comando | Significato |
+| Event | Command | Meaning |
 |---|---|---|
-| `SessionStart` | `rainbow 4` | sessione aperta |
-| `UserPromptSubmit` | `reasoning 300 1 --register` | onda arancione: sto ragionando |
-| `Stop` | `done 2 2 --unregister --resume-if-busy` | spunta verde: finito |
-| `SessionEnd` | `unregister` | pulizia del registro, nessuna animazione |
+| `SessionStart` | `rainbow 4` | session opened |
+| `UserPromptSubmit` | `reasoning 300 1 --register` | orange ripple: thinking |
+| `Stop` | `done 2 2 --unregister --resume-if-busy` | green checkmark: finished |
+| `SessionEnd` | `unregister` | registry cleanup, no animation |
 
-`hooks/atk-hook.sh <animazione> [secondi] [ripetizioni]`. Per allungare
-un'animazione ci sono due leve, e non sono intercambiabili: **la durata**
-va bene per quelle cicliche (`rainbow`, `reasoning`), mentre per
-quelle che raccontano qualcosa e finiscono (`done`) conviene **ripeterle** —
-stirare la spunta la fa solo sembrare rallentata, disegnarla due volte
-legge come una conferma decisa.
+There are two levers for making an animation last longer, and they are not
+interchangeable: **duration** suits the looping ones (`rainbow`,
+`reasoning`), while the ones that tell a story and end (`done`) are better
+**repeated** — stretching the checkmark only makes it look sluggish, drawing
+it twice reads as a deliberate confirmation.
 
-Nota sui tempi: ogni lancio ha ~1,2 s di overhead fisso prima che il primo
-frame compaia (0,54 s di avvio di Python su Windows, più import di PIL/hid,
-apertura del device e ping). La durata richiesta è quella dell'animazione,
-non del processo. Irrilevante per gli hook, che sono staccati.
+A note on timing: every launch carries ~1.2 s of fixed overhead before the
+first frame appears (0.54 s of Python startup on Windows, plus importing
+PIL/hid, opening the device and pinging). The duration you ask for is the
+animation's, not the process's. Irrelevant for hooks, which are detached.
 
-Animazioni disponibili: `reasoning`, `think`, `done`, `error`, `run`, `rainbow`.
+Available animations: `reasoning`, `think`, `done`, `error`, `run`,
+`rainbow`.
 
-`reasoning` dura **300 s non perché duri davvero 300 s**, ma perché deve
-coprire tutto il turno: l'onda parte quando invii il prompt e viene
-interrotta dallo `Stop` che disegna la spunta. I 300 s sono solo il tetto
-di sicurezza se lo `Stop` non arrivasse mai (crash della sessione).
-Verificato: lanciata a 60 s e interrotta da `done`, il processo esce subito.
+`reasoning` is set to **300 s not because it lasts 300 s**, but because it
+has to cover the whole turn: the ripple starts when you submit the prompt
+and is preempted by `Stop`, which draws the checkmark. The 300 s is just a
+safety ceiling in case `Stop` never arrives (session crash). Verified:
+launched at 60 s and interrupted by `done`, the process exits immediately.
 
-### Chi comanda lo schermino: il claim file
+### Who owns the screen: the claim file
 
-Gli hook possono scattare a raffica, quindi `atk_anim.py` usa un
-**claim file** (`%TEMP%/atk_yogo75_anim.claim`): ogni run rivendica la
-proprietà con un token univoco e si autointerrompe appena un run più
-recente subentra. Senza questo le animazioni si accodrebbero e lo
-schermino resterebbe indietro di secondi rispetto a cosa sta facendo
-Claude. Solo chi possiede ancora il claim spegne lo schermo alla fine, così
-un'animazione vecchia che finisce non cancella il frame appena disegnato da
-una nuova.
+Hooks can fire in bursts, so `atk_anim.py` uses a **claim file**
+(`%TEMP%/atk_yogo75_anim.claim`): every run claims ownership with a unique
+token and bails out as soon as a newer run takes over. Without this the
+animations would queue up and the screen would lag seconds behind what
+Claude is actually doing. Only the run that still holds the claim blanks the
+screen at the end, so an old animation finishing can't wipe the frame a new
+one just drew.
 
-Verificato lanciandone tre simultanee: due escono con `preempted`, una con
-`ok`, tutte con exit 0. La sovrapposizione dura meno di un frame (~50 ms) e
-ogni frame riscrive tutti i 108 byte, quindi un eventuale frame sporco si
-autocorregge subito dopo. Nessun rischio di ribloccare lo schermino.
+Verified by launching three simultaneously: two exit with `preempted`, one
+with `ok`, all with exit 0. The overlap lasts less than one frame (~50 ms)
+and every frame rewrites all 108 bytes, so a torn frame corrects itself on
+the next one. No risk of locking the screen up.
 
-> **Trappola di misura**: `python.exe` in WindowsApps è un alias che lascia
-> un processo stub come padre di quello vero, quindi **una** animazione
-> attiva compare come **due** processi. Contarli ingenuamente fa sembrare
-> che la preemption non funzioni. Conta i processi filtrando la command
-> line, e ricorda il fattore 2.
+> **Measurement trap**: `python.exe` in WindowsApps is an alias that leaves
+> a stub process as the parent of the real one, so **one** running animation
+> shows up as **two** processes. Counting them naively makes it look like
+> preemption is broken. Count processes by filtering on the command line,
+> and remember the factor of 2.
 
-### Più sessioni Claude in parallelo: il registro delle sessioni
+### Several Claude sessions in parallel: the session registry
 
-Il claim file da solo non basta con più sessioni aperte, perché non sa da
-quale sessione arriva un evento. Senza contromisure succedeva questo:
+The claim file alone isn't enough with several sessions open, because it
+can't tell which session an event came from. Without countermeasures this
+happened:
 
-- la sessione B che riceve un prompt interrompe l'onda della sessione A: A
-  sta ancora lavorando ma lo schermo racconta B, e l'onda di A non riparte;
-- caso peggiore, **A finisce, disegna la spunta e spegne lo schermo mentre B
-  sta ancora ragionando** — nero fino al prossimo evento di B, che se B sta
-  solo eseguendo non arriva finché non ha finito.
+- session B receiving a prompt preempts session A's ripple: A is still
+  working but the screen tells B's story, and A's ripple never comes back;
+- worst case, **A finishes, draws the checkmark and blanks the screen while
+  B is still thinking** — black until B's next event, which if B is merely
+  executing won't arrive until it's done.
 
-La soluzione è un **registro delle sessioni attive**: una directory
-`.state/sessions/` con un file vuoto per ogni sessione mid-turn.
+The fix is a **registry of active sessions**: a `.state/sessions/` directory
+holding one empty file per mid-turn session.
 
-- `UserPromptSubmit` registra la sessione, `Stop` la cancella.
-- `Stop` spegne lo schermo **solo se il registro è vuoto**. Se qualcun altro
-  sta ancora lavorando, dopo la spunta **rimette l'onda** invece di lasciare
-  il nero, che si leggerebbe erroneamente come "non sta girando niente".
-- `SessionEnd` ripulisce la voce se la sessione si chiude a metà turno.
+- `UserPromptSubmit` registers the session, `Stop` removes it.
+- `Stop` blanks the screen **only if the registry is empty**. If someone
+  else is still working, after the checkmark it **puts the ripple back**
+  instead of leaving black, which would wrongly read as "nothing is
+  running".
+- `SessionEnd` clears the entry if the session closes mid-turn.
 
-Due dettagli non ovvi, entrambi nati da problemi reali:
+Two non-obvious details, both born from real problems:
 
-1. **Il registro sta nel repo, non in `%TEMP%`.** Così lo vedono sia Python
-   su Windows (attraverso il proprio path UNC) sia bash in WSL, e l'hook
-   `SessionEnd` può cancellare un file con `rm` senza pagare mezzo secondo
-   di avvio di Python. Il claim file invece resta in `%TEMP%`: viene letto e
-   scritto 20 volte al secondo e vuole disco locale veloce.
-2. **Registrazione e cancellazione avvengono in bash, non nel player.** Il
-   player parte ~1 s dopo l'evento; un turno molto breve poteva far arrivare
-   l'`unregister` dello `Stop` prima che il `register` fosse atterrato,
-   lasciando una voce fantasma che teneva lo schermo acceso fino alla
-   scadenza del TTL. Farlo in bash mantiene i due eventi nell'ordine vero.
+1. **The registry lives in the repo, not in `%TEMP%`.** That way both
+   Windows Python (through its own UNC path) and WSL bash see one set of
+   files, and the `SessionEnd` hook can delete a file with `rm` without
+   paying half a second of Python startup. The claim file stays in `%TEMP%`
+   instead: it is read and written 20 times a second and wants fast local
+   disk.
+2. **Registering and unregistering happen in bash, not in the player.** The
+   player starts ~1 s after the event; a very short turn could let `Stop`'s
+   unregister land before the register did, leaving a phantom entry that
+   kept the screen lit until the TTL expired. Doing it in bash keeps the two
+   events in true order.
 
-Contro le sessioni che muoiono senza `Stop` c'è un **TTL di 900 s**: una
-registrazione copre un solo turno, già limitato a 300 s dall'hook, quindi
-tutto ciò che è più vecchio è per definizione spazzatura.
+Against sessions that die without firing `Stop` there is a **900 s TTL**: a
+registration only ever spans one turn, itself capped at 300 s by the hook,
+so anything older is garbage by definition.
 
-### Capire quale evento ha acceso lo schermino
+### Working out which event lit the screen
 
-Quando noti un'animazione, l'hook che l'ha lanciata è già finito da un pezzo,
-quindi non c'è modo di risalirci a posteriori. Per questo c'è una
-tracciatura opzionale:
+By the time you notice an animation, the hook that fired it is long gone, so
+there is no way to work it out after the fact. Hence an optional trace:
 
 ```bash
-touch .state/debug     # attiva
+touch .state/debug     # on
 tail -f .state/hook.log
-rm .state/debug        # disattiva
+rm .state/debug        # off
 ```
 
-Ogni riga è `timestamp evento animazione sessione`. È spenta di default e
-quando è accesa non costa nulla di misurabile: usa `$EPOCHSECONDS` invece di
-`date(1)` proprio per non aggiungere un processo.
+Each line is `timestamp event animation session`. It is off by default and
+when on it costs nothing measurable: it uses `$EPOCHSECONDS` rather than
+`date(1)` precisely to avoid spawning a process.
 
-Un'animazione può partire **senza che tu abbia scritto niente**, ed è il
-comportamento voluto:
+One animation can start **without you typing anything**, and that is
+intended: `Stop` with `--resume-if-busy` → `reasoning`, when **another
+session** is still working, puts the ripple back instead of black at the end
+of your turn. With a single session open it never happens.
 
-- `Stop` con `--resume-if-busy` → `reasoning` (arancione, onda): se **un'altra
-  sessione** sta ancora lavorando, alla fine del tuo turno l'onda viene
-  rimessa al posto del nero. Con una sola sessione aperta non succede mai.
+### Brightness and battery
 
-### Luminosità e batteria
+There are **two knobs in series**, and it helps to know which does what:
 
-Ci sono **due manopole in cascata**, e conviene sapere quale fa cosa:
-
-1. Lo slider di luminosità dello schermino in **ATK HUB**: è un livello
-   master applicato dal firmware sopra qualunque valore inviamo. A zero non
-   si vede nulla, qualunque cosa mandiamo (è stato il primo intoppo).
-2. Il flag **`--brightness 0.0-1.0`** del player: scala linearmente ogni
-   canale RGB prima dell'invio. Non è una curva percettiva, è un taglio
-   reale della corrente dei LED — a 0.25 il pixel `(255,115,0)` parte come
-   `(63,28,0)`.
+1. The screen brightness slider in **ATK HUB**: a master level the firmware
+   applies on top of whatever values we send. At zero nothing is visible, no
+   matter what we send (this was the very first stumbling block).
+2. The player's **`--brightness 0.0-1.0`** flag: scales every RGB channel
+   linearly before sending. It is not a perceptual curve, it is a real cut
+   in LED current — at 0.25 the pixel `(255,115,0)` goes out as `(63,28,0)`.
 
 ```bash
 python3 scripts/atk_anim.py rainbow --duration 3 --brightness 0.25
 ```
 
-Sul consumo in **Bluetooth** (in USB la questione non si pone, è alimentata
-dal bus) le voci sono due:
+On **Bluetooth** power draw (over USB the question doesn't arise, it is bus
+powered) there are two items:
 
-- **Corrente dei LED**, la dominante. Alcune animazioni accendono tutti e 36
-  i pixel al massimo (`error`), altre pochissimi (`reasoning` tra
-  un'onda e l'altra tiene solo 4 pixel fiochi). `--brightness` agisce
-  direttamente qui.
-- **Tempo di radio attiva**: 20 fps × 2 pacchetti = 40 report al secondo per
-  tutta la durata del turno, che tengono sveglio il collegamento BLE.
-  `--fps 10` lo dimezza e su 6x6 la differenza visiva è minima.
+- **LED current**, the dominant one. Some animations light all 36 pixels at
+  full (`error`), others very few (`reasoning` keeps just 4 dim pixels
+  between ripples). `--brightness` acts directly here.
+- **Radio-awake time**: 20 fps × 2 packets = 40 reports per second for the
+  whole turn, keeping the BLE link awake. `--fps 10` halves it and at 6x6
+  the visual difference is minimal.
 
-**Quello che non so, e non fingo di sapere**: quanti mAh costi davvero.
-La tastiera non espone alcuna proprietà di batteria leggibile da Windows
-(verificato: `DEVPKEY_Bluetooth_*` non include il livello), quindi non c'è
-modo di misurarlo da qui. ATK HUB però mostra la percentuale di batteria,
-quindi un comando vendor per leggerla **esiste** ed è catturabile con lo
-stesso metodo con cui abbiamo ricavato il protocollo dello schermino: quella
-è la strada se un giorno vuoi numeri veri invece di stime.
+**What I don't know, and won't pretend to**: how many mAh it actually costs.
+The keyboard exposes no battery property readable from Windows (verified:
+`DEVPKEY_Bluetooth_*` does not include the level), so there is no way to
+measure it from here. ATK HUB does show a battery percentage, though, so a
+vendor command to read it **exists** and is capturable with the same method
+that produced the screen protocol: that is the route if you ever want real
+numbers instead of estimates.
 
-### Quanto costa
+### What it costs
 
-Tutto misurato su questa macchina, non stimato:
+All measured on the development machine, not estimated:
 
-| Cosa | Costo |
+| What | Cost |
 |---|---|
-| Latenza aggiunta alla sessione da un hook | **30–160 ms**, cala a regime (è tutto spawn del processo Windows) |
-| Hook mentre la tastiera è in Bluetooth | **~50 ms, nessun processo avviato** (marker `no-device`) |
-| Latenza dell'hook `SessionEnd` (solo `rm`) | **0,00 s** (nessun processo Windows) |
-| Parsing del `session_id` da stdin | **0,00 s** (solo builtin bash) |
-| CPU dell'onda mentre gira, a 20 fps | **3,8% di un core** |
-| RAM del processo player | **21,8 MB** |
-| Ritardo prima del primo frame | ~1,2 s (0,54 s di avvio Python + import PIL/hid + apertura device) |
+| Latency a hook adds to the session | **30–160 ms**, drops once warm (it is all Windows process spawn) |
+| A hook while the keyboard is on Bluetooth | **~50 ms, no process started** (`no-device` marker) |
+| `SessionEnd` hook latency (just an `rm`) | **0.00 s** (no Windows process) |
+| Parsing `session_id` from stdin | **0.00 s** (bash builtins only) |
+| CPU of the ripple while running, at 20 fps | **3.8% of one core** |
+| RAM of the player process | **21.8 MB** |
+| Delay before the first frame | ~1.2 s (0.54 s Python startup + PIL/hid imports + opening the device) |
 
-Se volessi alleggerire ulteriormente, la leva è `--fps` (a 10 fps il costo
-si dimezza e a 6x6 la differenza si nota poco).
+To make it lighter still, the lever is `--fps` (at 10 fps the cost halves
+and at 6x6 you barely notice).
 
-**Gli hook non consumano token.** Sono di tipo `command`: Claude Code esegue
-un comando di shell e non coinvolge il modello. Consumerebbero token solo
-gli hook di tipo `prompt` o `agent`, che qui non usiamo. In più questi
-scrivono zero su stdout ed escono sempre 0, quindi non finisce nulla nel
-contesto: alcuni eventi (`UserPromptSubmit`) inietterebbero l'output
-dell'hook nel contesto del modello, e un'uscita diversa da 0 farebbe
-arrivare lo stderr al modello. Silenzio ed exit 0 evitano entrambe le cose.
+**The hooks consume no tokens.** They are `command` hooks: Claude Code runs
+a shell command and the model is not involved. Only `prompt` or `agent`
+hooks would cost tokens, and we don't use those. On top of that these write
+nothing to stdout and always exit 0, so nothing lands in the context: some
+events (`UserPromptSubmit`) would inject a hook's output into the model's
+context, and a non-zero exit would send stderr to the model. Silence plus
+exit 0 avoids both.
 
-Va eseguito su Windows (dove è collegata la tastiera), con `pip install
-hidapi Pillow`. Da WSL i file sono raggiungibili come
-`\\wsl.localhost\<DISTRO>\<percorso-del-repo>\...` (il valore esatto lo
-stampa `wslpath -w "$PWD"`).
+## Requirements
+
+The scripts must run on Windows (where the keyboard is attached), with
+`pip install hidapi Pillow` on the **Windows** Python. From WSL the files are
+reachable as `\\wsl.localhost\<DISTRO>\<repo-path>\...` — `wslpath -w "$PWD"`
+prints the exact value.

@@ -32,7 +32,7 @@ def main():
 
     devices = hid.enumerate()
     if not devices:
-        print("Nessun dispositivo HID trovato (o accesso negato: su Linux serve permesso su /dev/hidraw*).")
+        print("No HID device found (or access denied: on Linux you need permission on /dev/hidraw*).")
         sys.exit(1)
 
     found = 0
@@ -54,7 +54,7 @@ def main():
         print()
 
     if found == 0:
-        print("Nessun dispositivo corrispondente ai filtri.")
+        print("No device matched the filters.")
 
 
 if __name__ == "__main__":

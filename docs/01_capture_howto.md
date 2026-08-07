@@ -1,69 +1,70 @@
-# Come catturare il traffico USB su Windows
+# How to capture USB traffic on Windows
 
-Questi passaggi vanno fatti **su Windows** (non in WSL), perché ATK HUB gira
-lì e la cattura USB nativa (USBPcap) deve girare sullo stesso lato dove è
-collegato fisicamente il dispositivo.
+These steps must be done **on Windows** (not in WSL), because ATK HUB runs
+there and native USB capture (USBPcap) has to run on the same side the
+device is physically attached to.
 
-## 1. Trovare VID/PID della tastiera
+## 1. Find the keyboard's VID/PID
 
-- Apri **Gestione dispositivi** (Device Manager) → "Dispositivi HID" (Human
-  Interface Devices) oppure "Controller USB".
-- Cerca una voce plausibile (es. "USB Input Device", "HID-compliant vendor
-  defined device", o col nome ATK/Yogo).
-- Tasto destro → Proprietà → tab **Dettagli** → proprietà **ID hardware**.
-  Riporta qualcosa tipo `HID\VID_XXXX&PID_YYYY&...`. Annotami VID e PID.
+- Open **Device Manager** → "Human Interface Devices" or "USB controllers".
+- Look for a plausible entry ("USB Input Device", "HID-compliant vendor
+  defined device", or something named ATK/Yogo).
+- Right click → Properties → **Details** tab → **Hardware Ids** property.
+  It reads something like `HID\VID_XXXX&PID_YYYY&...`. Note the VID and PID.
 
-In alternativa, se hai Python su Windows, da PowerShell:
+Alternatively, with Python on Windows, from PowerShell:
 ```
 pip install pyusb
 python -c "import usb.core; [print(d) for d in usb.core.find(find_all=True)]"
 ```
 
-## 2. Installare Wireshark + USBPcap
+## 2. Install Wireshark + USBPcap
 
-- Scarica Wireshark per Windows (installer ufficiale) e durante
-  l'installazione assicurati di flaggare **USBPcap**.
-- Se Wireshark è già installato senza USBPcap, rilancia l'installer e
-  aggiungilo, oppure scarica USBPcap standalone.
+- Download Wireshark for Windows (official installer) and make sure
+  **USBPcap** is ticked during installation.
+- If Wireshark is already installed without USBPcap, re-run the installer
+  and add it, or download USBPcap standalone.
 
-## 3. Catturare il traffico
+## 3. Capture the traffic
 
-1. Apri Wireshark come amministratore.
-2. Nella lista delle interfacce dovresti vedere una o più voci
-   `USBPcapN` (es. `USBPcap1`). Se hai più hub USB, potrebbe servire
-   provare quella giusta (spesso quella dove risulta collegata la tastiera).
-3. Avvia la cattura su quell'interfaccia PRIMA di aprire ATK HUB (o comunque
-   prima di effettuare l'azione da catturare).
+1. Open Wireshark as administrator.
+2. The interface list should show one or more `USBPcapN` entries (e.g.
+   `USBPcap1`). With several USB hubs you may have to try a few to find the
+   one the keyboard is attached to.
+3. Start capturing on that interface BEFORE opening ATK HUB (or at least
+   before performing the action you want to capture).
 4. In ATK HUB:
-   - Apri la sezione dello schermino pixel.
-   - Cambia l'animazione selezionata (da una all'altra) — cattura #1.
-   - Se possibile, prova a caricare/modificare qualcosa di custom anche se
-     limitato (es. cambia un colore, un'icona) — cattura #2.
-5. Ferma la cattura in Wireshark.
-6. Filtra per rendere il file più leggibile, ad es. nel campo filtro:
-   `usb.transfer_type == 0x03` (interrupt transfer, tipico per HID)
-   oppure lascia tutto se non sei sicuro.
-7. Salva come `.pcapng`, per esempio:
-   `C:\Users\<TUO-UTENTE>\Desktop\atk_capture_1.pcap`
+   - Open the dot-matrix screen section.
+   - Switch the selected animation (from one to another) — capture #1.
+   - If possible, load or edit something custom even if limited (change a
+     colour, an icon) — capture #2.
+5. Stop the capture in Wireshark.
+6. Filter to make the file more readable, e.g. in the filter field:
+   `usb.transfer_type == 0x03` (interrupt transfer, typical for HID),
+   or leave everything if you are unsure.
+7. Save it, for example as:
+   `C:\Users\<YOUR-USER>\Desktop\atk_capture_1.pcap`
 
-## 4. Portare il file in WSL
+   Prefer **pcap over pcapng**: a pcapng header embeds the CPU model and OS
+   build of the machine that captured it, which you probably don't want to
+   publish. `editcap -F pcap in.pcapng out.pcap` converts an existing one.
 
-Da WSL il disco C: di Windows è visibile sotto `/mnt/c/...`. Quindi ad
-esempio:
+## 4. Move the file into WSL
+
+From WSL, the Windows C: drive lives under `/mnt/c/...`, so:
 ```
-cp /mnt/c/Users/<TUO-UTENTE>/Desktop/atk_capture_1.pcap <percorso-del-repo>/captures/
+cp /mnt/c/Users/<YOUR-USER>/Desktop/atk_capture_1.pcap <repo-path>/captures/
 ```
 
-Fammi sapere quando hai il file lì (o dimmi solo il percorso) e lo analizzo
-da qui con tshark.
+From there `scripts/analyze_capture.py` (or tshark directly) can read it.
 
-## Note utili per catture più pulite
+## Tips for cleaner captures
 
-- Fai catture brevi e mirate: entra in Wireshark, fai *una sola azione*
-  (es. seleziona animazione B), fermati subito. Più la cattura è "chirurgica"
-  più è facile isolare il comando giusto.
-- Se puoi, ripeti la stessa identica azione 2 volte in catture separate:
-  aiuta a distinguere i byte "fissi" (protocollo) da quelli che cambiano
-  (dati/contatori/checksum).
-- Segnati a parola quale azione hai fatto in quale cattura (es.
+- Keep captures short and targeted: start Wireshark, perform *a single
+  action* (e.g. select animation B), stop immediately. The more surgical the
+  capture, the easier it is to isolate the command you're after.
+- Where possible, repeat the exact same action twice in separate captures:
+  it helps tell the "fixed" bytes (protocol) from the ones that change
+  (data, counters, checksums).
+- Write down in plain words which action went into which capture (e.g.
   `atk_capture_switch_anim1_to_anim2.pcap`).

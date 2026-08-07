@@ -1,113 +1,111 @@
 # ATK Yogo 75 Pro - Custom Pixel Screen Animation Tool
 
-## Obiettivo
-Sostituire/estendere ATK HUB per caricare animazioni custom sullo schermino
-pixel della tastiera, dato che VIA non è supportato dal firmware.
+## Goal
+Replace/extend ATK HUB in order to load custom animations onto the
+keyboard's pixel screen, given that VIA is not supported by the firmware.
 
 ## Setup
-- Tastiera collegata via USB a un PC Windows.
-- ATK HUB installato in `C:\Users\<TUO-UTENTE>\AppData\Local\Programs\ATK HUB`.
-- Sessione di lavoro: WSL sullo stesso PC (questo ambiente).
-- Nessuna cattura USB fatta finora: si parte da zero.
+- Keyboard connected over USB to a Windows PC.
+- ATK HUB installed in `C:\Users\<YOUR-USER>\AppData\Local\Programs\ATK HUB`.
+- Working session: WSL on the same PC.
+- No USB capture done at the start: everything below was worked out from
+  scratch.
 
-## Piano
-1. **Identificazione dispositivo**: VID/PID della tastiera (Device Manager /
-   `usbipd list` su Windows).
-2. **Cattura protocollo**: Wireshark + USBPcap su Windows, catturando il
-   traffico HID mentre si usa ATK HUB per cambiare/caricare un'animazione
-   sullo schermino.
-3. **Analisi**: portare il `.pcapng` in WSL (`/mnt/c/...`) e analizzarlo con
-   `tshark`/scapy per isolare i report HID (Report ID, lunghezza, struttura),
-   distinguendo comandi di controllo (es. "seleziona slot animazione",
-   "avvia upload") dai pacchetti dati (i singoli frame/pixel).
-4. **Deduzione formato immagine**: capire risoluzione dello schermino,
-   profondità colore (1bit/RGB/palette), ordine byte, eventuale
-   compressione, chunking se un frame supera la dimensione di un report HID.
-5. **Prototipo Python**: script che usa `hidapi`/`hid` per riprodurre i
-   comandi e inviare un'immagine/animazione generata da noi.
-6. **Tool finale**: "softwarino" con:
-   - conversione immagine/GIF -> formato nativo dello schermino
-   - upload via USB HID
-   - eventualmente gestione multi-frame/animazioni con timing custom
+## Plan
+1. **Device identification**: the keyboard's VID/PID (Device Manager /
+   `usbipd list` on Windows).
+2. **Protocol capture**: Wireshark + USBPcap on Windows, capturing the HID
+   traffic while ATK HUB is used to change/load an animation on the screen.
+3. **Analysis**: move the capture into WSL (`/mnt/c/...`) and analyse it with
+   `tshark`/scapy to isolate the HID reports (report ID, length, structure),
+   telling control commands (e.g. "select animation slot", "begin upload")
+   apart from data packets (the individual frames/pixels).
+4. **Work out the image format**: screen resolution, colour depth
+   (1bit/RGB/palette), byte order, any compression, and chunking if a frame
+   exceeds the size of a single HID report.
+5. **Python prototype**: a script using `hidapi`/`hid` to replay the commands
+   and send an image/animation of our own.
+6. **Final tool**:
+   - image/GIF conversion -> the screen's native format
+   - upload over USB HID
+   - possibly multi-frame animations with custom timing
 
-## Scoperte da analisi statica del bundle JS pubblico (hub.atk.pro)
+## Findings from static analysis of the public JS bundle
 
-Fonte: `https://bpcdn.atkgear.com/hub-v3/production/3.2.14/static/index-C63sa-0R.js`
-(bundle minificato/offuscato, ma con alcuni nomi di funzione/stringhe
-leggibili nell'array di deobfuscation).
+Source: `https://bpcdn.atkgear.com/hub-v3/production/3.2.14/static/index-C63sa-0R.js`
+(minified/obfuscated bundle, but with some readable function names and
+strings in the deobfuscation array).
 
-- **Vendor ID ATK = 14139 (0x373B)**
-- Canale di configurazione vendor-specific: **usagePage 0xFF60 (65376),
+- **ATK Vendor ID = 14139 (0x373B)**
+- Vendor-specific configuration channel: **usagePage 0xFF60 (65376),
   usage 0x61 (97)**
-- Libreria di framing HID generica condivisa da tutti i prodotti ATK:
-  - report da **64 byte** (`maxPayloadLength:64`)
+- Generic HID framing library shared by all ATK products:
+  - **64-byte** reports (`maxPayloadLength:64`)
   - `maxByteSize:20`, `timeout:100`ms, `retries:10`
-  - meccanismo a frame con indice, ACK (`isAckFrame`) e checksum
-    (`setChecksum`, errore visto nei log: "校验和错误: 期望..." = "checksum
-    error: expected...")
-  - funzioni: `splitFrame`, `extractFrameData`, `sendReport`
-- Logica specifica schermino pixel (nomi trovati, non ancora decodificati
-  byte-per-byte): `getLcdProfile`, `getDynamicImageMetadata`,
-  `getDynamicImageFrameSize`, `buildStaticImagePixelData`,
-  `writeStaticImagePixelData`/`_writeStaticImagePixelData`,
-  `writeDynamicImagePixelData`/`_writeDynamicImagePixelData`,
-  `generateDynamicImageFileHeader`, `readStaticImagePixelData`,
-  `readLcdDynamicImagePixelData`. Menzionano formati "CompressedGif" e
-  "Uncompressed".
-- **Risoluzione schermino Yogo 75 Pro: 6x6 pixel** (da materiale
-  marketing/Kickstarter).
-- La versione **web** (hub.atk.pro) in un browser normale non riesce a
-  parlare con l'hardware: usa un oggetto `HostServices` che fuori da
-  Electron è solo un fallback ("HostServices not initialized, using
-  fallback") — richiede il bridge IPC iniettato dalla build **desktop
-  Electron** (cio che l'utente ha già installato come "ATK HUB").
-  Verificato con un harness Playwright + mock di `navigator.hid`
-  (`webhid-harness/explore.js`): `requestDevice`/`getDevices` non vengono
-  mai chiamati, il flusso reale passa da `deviceSelector.selectDevice()`
-  dell'oggetto HostServices.
-- **Conclusione**: la via più diretta per ottenere i byte esatti è agganciare
-  DevTools al renderer della vera app Electron ATK HUB via
-  `--remote-debugging-port`, non catturare USB via Wireshark (vedi
-  `docs/03_electron_remote_debug.md`).
+  - frame mechanism with an index, ACK (`isAckFrame`) and checksum
+    (`setChecksum`; error seen in the logs: "校验和错误: 期望..." =
+    "checksum error: expected...")
+  - functions: `splitFrame`, `extractFrameData`, `sendReport`
+- Pixel-screen specific logic (names found, not yet decoded byte by byte):
+  `getLcdProfile`, `getDynamicImageMetadata`, `getDynamicImageFrameSize`,
+  `buildStaticImagePixelData`, `writeStaticImagePixelData`/
+  `_writeStaticImagePixelData`, `writeDynamicImagePixelData`/
+  `_writeDynamicImagePixelData`, `generateDynamicImageFileHeader`,
+  `readStaticImagePixelData`, `readLcdDynamicImagePixelData`. They mention
+  "CompressedGif" and "Uncompressed" formats.
+- **Yogo 75 Pro screen resolution: 6x6 pixels** (from marketing/Kickstarter
+  material).
+- The **web** build (hub.atk.pro) in a normal browser cannot talk to the
+  hardware: it uses a `HostServices` object which outside Electron is only a
+  fallback ("HostServices not initialized, using fallback") — it needs the
+  IPC bridge injected by the **desktop Electron** build (what the user
+  already has installed as "ATK HUB"). Verified with a Playwright harness
+  plus a mock of `navigator.hid` (`webhid-harness/explore.js`):
+  `requestDevice`/`getDevices` are never called, the real flow goes through
+  `deviceSelector.selectDevice()` on the HostServices object.
+- **Conclusion**: the most direct way to get the exact bytes is to attach
+  DevTools to the real Electron ATK HUB renderer via
+  `--remote-debugging-port`, rather than capturing USB with Wireshark (see
+  `03_electron_remote_debug.md`).
 
-## Protocollo CONFERMATO (da cattura Wireshark reale, verificato byte-per-byte)
+## CONFIRMED protocol (from a real Wireshark capture, verified byte by byte)
 
-Cattura: `captures/yogo_custom.pcap` — disegno di una piccola forma rossa
-(RGB 245,34,45) nel "Dot Matrix Screen Editor" di ATK HUB.
-Verifica automatica: `python3 scripts/send_image.py --selftest` (PASSED).
+Capture: `captures/yogo_custom.pcap` — drawing a small red shape
+(RGB 245,34,45) in ATK HUB's "Dot Matrix Screen Editor".
+Automated verification: `python3 scripts/send_image.py --selftest` (PASSED).
 
-- Schermino: griglia **6x6**, **row-major**, **3 byte RGB888 per pixel**
-  = **108 byte totali** per un'immagine statica completa.
-- Ogni comando è un HID output report da **64 byte**:
+- Screen: **6x6** grid, **row-major**, **3 bytes RGB888 per pixel**
+  = **108 bytes total** for a complete static image.
+- Every command is a **64-byte** HID output report:
   ```
   byte0:    0xaa                    magic
-  byte1:    0x3b                    comando "scrivi chunk immagine dot-matrix"
-  byte2:    offset (byte low)       offset nel buffer 108 byte (0 o 56 qui)
-  byte3:    offset (byte high)      0x00 per questa dimensione di immagine
-  byte4:    0x38 (56)               costante = capacità chunk, non lunghezza reale rimasta
-  byte5:    contatore sequenza      incrementa ad ogni pacchetto della sessione (qualsiasi valore crescente va bene)
-  byte6:    0x00                    riservato
-  byte7:    0x00 richiesta / 0x55 risposta   flag ACK (il device rispecchia il pacchetto)
-  byte8-63: 56 byte di payload      dati pixel di questo chunk (ultimo chunk paddato con zeri)
+  byte1:    0x3b                    "write dot-matrix image chunk" command
+  byte2:    offset (low byte)       offset into the 108-byte buffer (0 or 56 here)
+  byte3:    offset (high byte)      0x00 at this image size
+  byte4:    0x38 (56)               constant = chunk capacity, not the remaining length
+  byte5:    sequence counter        increments per packet in the session (any increasing value works)
+  byte6:    0x00                    reserved
+  byte7:    0x00 request / 0x55 reply   ACK flag (the device mirrors the packet)
+  byte8-63: 56 bytes of payload     pixel data for this chunk (last chunk zero-padded)
   ```
-- 108 byte > 56, quindi servono **2 chunk** (offset 0 e offset 56).
-- Nessun comando di "commit" esplicito osservato: ogni chunk scritto
-  aggiorna subito lo schermo (ATK HUB mostra un'anteprima live mentre disegni).
-- C'è anche un comando "ping"/handshake `0x10` (payload tutto zero) visto
-  prima delle scritture — probabilmente un keepalive di sessione, non
-  strettamente confermato come necessario prima di scrivere.
-- Non ancora reverse-engineered: upload di **animazioni multi-frame** (GIF).
-  Probabile comando diverso (i nomi di funzione trovati nel JS suggerivano
-  `writeDynamicImagePixelData` separato da quello statico) — servirà una
-  nuova cattura mirata se si vuole andare oltre l'immagine statica.
+- 108 bytes > 56, so it takes **2 chunks** (offset 0 and offset 56).
+- No explicit "commit" command was observed: every chunk written updates the
+  screen immediately (ATK HUB shows a live preview while you draw).
+- There is also a `0x10` ping/handshake command (all-zero payload) seen
+  before the writes — probably a session keepalive, not strictly confirmed
+  as required before writing.
+- Not yet reverse-engineered: **multi-frame animation** (GIF) upload.
+  Probably a different command (the function names found in the JS suggested
+  a `writeDynamicImagePixelData` separate from the static one) — it would
+  need a new, targeted capture to go beyond static images.
 
-## Stato
-- [x] Vendor ID noto (0x373B / 14139), usagePage/usage del canale config noti
-- [x] Risoluzione schermino nota (6x6)
-- [x] Struttura generica del framing HID compresa (report 64B, retry/ACK/checksum)
-- [x] **Comandi esatti per scrivere un'immagine statica custom — verificati byte-per-byte**
-- [x] **Formato pixel esatto: RGB888 row-major, 108 byte** — verificato
-- [x] **`scripts/send_image.py` — implementazione completa, self-test passato**
-- [ ] PID esatto Yogo 75 Pro (da Device Manager, serve solo per il collegamento HID vero)
-- [ ] Test su hardware reale (va eseguito su Windows, dove è collegata la tastiera)
-- [ ] Upload animazioni multi-frame (GIF) — non ancora reverse-engineered
+## Status
+- [x] Vendor ID known (0x373B / 14139), usagePage/usage of the config channel known
+- [x] Screen resolution known (6x6)
+- [x] Generic HID framing structure understood (64B reports, retry/ACK/checksum)
+- [x] **Exact commands to write a custom static image — verified byte by byte**
+- [x] **Exact pixel format: RGB888 row-major, 108 bytes** — verified
+- [x] **`scripts/send_image.py` — complete implementation, self-test passing**
+- [x] Exact Yogo 75 Pro PID: **0x119B**
+- [x] **Tested on real hardware** — animations seen on the screen
+- [ ] Multi-frame animation (GIF) upload — still not reverse-engineered

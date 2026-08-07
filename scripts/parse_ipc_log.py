@@ -53,7 +53,7 @@ def main():
         channels.setdefault(channel, []).append(rest)
 
     if not channels:
-        print("Nessun evento [IPC...] trovato. Assicurati di aver incollato l'output grezzo della console.")
+        print("No [IPC...] event found. Make sure you pasted the raw console output.")
         return
 
     print(f"Canali IPC osservati: {len(channels)}\n")

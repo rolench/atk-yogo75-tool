@@ -399,11 +399,11 @@ def main():
         _set_screen_reachable(False)
         if args.quiet:
             return 0
-        print(f"errore: {exc}", file=sys.stderr)
+        print(f"error: {exc}", file=sys.stderr)
         return 1
 
     if not args.quiet:
-        print(f"{result} (altre sessioni attive: {len(others)})" if others else result)
+        print(f"{result} (other sessions still working: {len(others)})" if others else result)
     return 0
 
 

@@ -30,7 +30,7 @@ FIELDS = [
 
 def check_tshark():
     if shutil.which("tshark") is None:
-        print("tshark non trovato. Installa con: sudo apt-get install -y tshark", file=sys.stderr)
+        print("tshark not found. Install it with: sudo apt-get install -y tshark", file=sys.stderr)
         sys.exit(1)
 
 
@@ -62,7 +62,7 @@ def main():
     parser.add_argument("--vid", type=lambda x: int(x, 0), default=None)
     parser.add_argument("--pid", type=lambda x: int(x, 0), default=None)
     parser.add_argument("--min-len", type=int, default=1,
-                         help="ignora pacchetti con meno di N byte di dati")
+                         help="ignore packets carrying fewer than N bytes of data")
     args = parser.parse_args()
 
     display_filter = "usb.data_len > 0"
@@ -89,7 +89,7 @@ def main():
               f"type={ttype} len={dlen:>4} data={payload}")
         seen[payload] = seen.get(payload, 0) + 1
 
-    print("\n--- Payload più frequenti (possibili keep-alive/polling, da ignorare) ---")
+    print("\n--- Most frequent payloads (likely keep-alive/polling, safe to ignore) ---")
     for payload, count in sorted(seen.items(), key=lambda kv: -kv[1])[:10]:
         print(f"{count:>4}x  {payload}")
 

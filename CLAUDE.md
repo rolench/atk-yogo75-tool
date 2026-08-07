@@ -1,65 +1,68 @@
 # CLAUDE.md
 
-Istruzioni per Claude Code su questo repo. Il `README.md` è la
-documentazione completa (protocollo, hook, misure); qui c'è solo ciò che
-serve per lavorarci senza rompere nulla.
+Instructions for Claude Code working on this repo. `README.md` is the full
+documentation (protocol, hooks, measurements); this file only carries what
+you need in order to work here without breaking anything.
 
-## Cos'è
+## What this is
 
-Toolkit per pilotare lo schermino a matrice di punti 6x6 della tastiera
-ATK Yogo 75 Pro, e animarlo dagli hook di Claude Code. Il protocollo HID è
-stato reverse-engineerato da catture Wireshark reali ed è **confermato su
-hardware**; non va "reinventato", è documentato in `docs/00_plan.md`.
+A toolkit for driving the 6x6 dot-matrix screen on the ATK Yogo 75 Pro
+keyboard, and animating it from Claude Code hooks. The HID protocol was
+reverse-engineered from real Wireshark captures and is **confirmed on
+hardware**; don't reinvent it, it is documented in `docs/00_plan.md`.
 
-## Vincolo che spiega quasi tutta l'architettura
+## The constraint that explains most of the architecture
 
-La tastiera è un dispositivo **Windows**, ma Claude Code gira in **WSL**,
-che non ha né passthrough USB né stack Bluetooth. Quindi:
+The keyboard is a **Windows** device, but Claude Code runs in **WSL**, which
+has neither USB passthrough nor a Bluetooth stack. Therefore:
 
-- gli script che parlano con la tastiera vanno eseguiti con `python.exe`
-  (Python di Windows), non con `python3` di WSL — da WSL funziona passando
-  il percorso convertito con `wslpath -w`;
-- `pip install hidapi Pillow` deve stare **sul Python di Windows**.
+- scripts that talk to the keyboard must run under `python.exe` (Windows
+  Python), not WSL's `python3` — from WSL, pass the path converted with
+  `wslpath -w`;
+- `pip install hidapi Pillow` has to happen on the **Windows** Python.
 
 ```bash
-python.exe scripts/check_channel.py          # il canale è raggiungibile?
+python.exe scripts/check_channel.py          # is the channel reachable?
 python.exe scripts/atk_anim.py rainbow --duration 3
-cd scripts && python.exe send_image.py --selftest   # verifica il protocollo, senza hardware
+cd scripts && python.exe send_image.py --selftest   # verifies the protocol, no hardware needed
 ```
 
-## Cose che sembrano bug e non lo sono
+## Things that look like bugs but aren't
 
-- **Un ACK non prova che si veda qualcosa.** Il firmware conferma i
-  pacchetti anche a schermo spento. Se "non si vede niente", controlla in
-  ATK HUB: luminosità dello schermino > 0 e preset del LED matrix su
-  "Custom". Negli altri 12 preset il firmware ignora il nostro buffer.
-- **In Bluetooth non funziona, ed è definitivo.** La tastiera non espone
-  alcuna collection vendor via BLE HID-over-GATT (lo conferma anche ATK HUB,
-  che pretende il cavo). Gli hook restano silenziosi di proposito.
-- **Una animazione attiva = due processi `python.exe`.** L'alias di
-  WindowsApps lascia uno stub come padre. Contarli ingenuamente fa sembrare
-  che la preemption sia rotta.
-- **In BLE Windows riporta il device come `0000:0000`**, non col VID ATK
-  `0x373B`. Filtrare sul solo VID fa concludere "tastiera non trovata"
-  mentre sta scrivendo benissimo.
+- **An ACK does not prove anything is visible.** The firmware acknowledges
+  packets even with the screen off. If "nothing shows up", check in ATK HUB:
+  screen brightness > 0, and the LED matrix preset set to "Custom". In the
+  other 12 presets the firmware ignores our buffer.
+- **Bluetooth does not work, and that is final.** The keyboard exposes no
+  vendor collection over BLE HID-over-GATT (ATK HUB itself confirms this by
+  requiring a cable). The hooks stay silent on purpose.
+- **One running animation = two `python.exe` processes.** The WindowsApps
+  alias leaves a stub as the parent. Counting them naively makes it look
+  like preemption is broken.
+- **Over BLE, Windows reports the device as `0000:0000`**, not with ATK's
+  VID `0x373B`. Filtering on VID alone concludes "keyboard not found" while
+  it is happily typing.
 
-## Regole di lavoro
+## Working rules
 
-- **Misura, non stimare.** Ogni numero nel README viene da una misura reale
-  su questa macchina. Se aggiungi un'affermazione di performance, misurala.
-- **Attenzione a rompere lo schermino.** Un bug nel contatore di sequenza
-  una volta l'ha bloccato (rimedio: factory reset `FN+ESC+Backspace` per 5
-  secondi). `send_image.py` verifica un ACK per ogni pacchetto e si ferma
-  alla prima anomalia: non aggirare quel controllo.
-- **Gli hook non devono mai rompere la sessione**: sempre staccati, sempre
-  `exit 0`, mai output su stdout (su alcuni eventi finirebbe nel contesto
-  del modello, e un exit ≠ 0 manderebbe lo stderr al modello).
-- **Niente percorsi assoluti personali**: `hooks/atk-hook.sh` si risolve da
-  solo rispetto alla propria posizione. L'unico percorso da adattare è
-  quello dentro `~/.claude/settings.json`.
+- **Measure, don't estimate.** Every number in the README comes from a real
+  measurement on this machine. If you add a performance claim, measure it.
+- **Careful not to brick the screen.** A bug in the sequence counter once
+  locked it up (fix: factory reset, `FN+ESC+Backspace` for 5 seconds).
+  `send_image.py` verifies an ACK for every packet and stops at the first
+  anomaly: do not work around that check.
+- **Hooks must never break the session**: always detached, always `exit 0`,
+  never anything on stdout (on some events it would land in the model's
+  context, and a non-zero exit would send stderr to the model).
+- **No personal absolute paths**: `hooks/atk-hook.sh` resolves itself
+  relative to its own location. The only path to adapt is the one inside
+  `~/.claude/settings.json`.
+- **Captures go in as `.pcap`, not `.pcapng`**: a pcapng header embeds the
+  capturing machine's CPU model and OS build.
 
-## Diagnostica
+## Diagnostics
 
-`touch .state/debug` attiva la tracciatura degli hook in `.state/hook.log`
-(`timestamp evento animazione sessione`). Serve a capire quale evento ha
-acceso lo schermino, visto che quando la noti l'hook è già finito.
+`touch .state/debug` turns on hook tracing into `.state/hook.log`
+(`timestamp event animation session`). It exists to answer "which event lit
+the screen up?", since by the time you notice an animation the hook that
+fired it is long gone.

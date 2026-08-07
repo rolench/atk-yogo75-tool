@@ -46,12 +46,12 @@ def main():
 
     devices = [d for d in hid.enumerate() if is_ours(d)]
     if not devices:
-        print("Nessun dispositivo ATK (VID 0x373B) visibile.")
-        print("Se sei in Bluetooth: la tastiera e' accoppiata ma forse non connessa,")
-        print("oppure Windows non espone affatto le sue interfacce HID da quel lato.")
+        print("No ATK device (VID 0x373B) visible.")
+        print("If you are on Bluetooth: the keyboard may be paired but not connected,")
+        print("or Windows exposes no HID interfaces for it on that side at all.")
         return 1
 
-    print(f"Interfacce HID ATK visibili: {len(devices)}\n")
+    print(f"ATK HID interfaces visible: {len(devices)}\n")
     by_transport = {}
     config_channels = []
     for d in devices:
@@ -62,30 +62,30 @@ def main():
             config_channels.append((t, d))
         print(f"  [{t:9}] pid=0x{d['product_id']:04x} "
               f"usage_page=0x{d['usage_page']:04x} usage=0x{d['usage']:02x}"
-              f"{'   <-- CANALE CONFIG' if is_config else ''}")
+              f"{'   <-- CONFIG CHANNEL' if is_config else ''}")
 
-    print(f"\nTrasporti presenti: {', '.join(sorted(by_transport))}")
+    print(f"\nTransports present: {', '.join(sorted(by_transport))}")
 
     if not config_channels:
-        print("\nRISULTATO: canale config 0xFF60/0x61 NON presente.")
-        print("Su questo trasporto lo schermino non e' pilotabile.")
+        print("\nRESULT: config channel 0xFF60/0x61 NOT present.")
+        print("The screen cannot be driven over this transport.")
         return 2
 
-    print(f"\nRISULTATO: canale config trovato su "
+    print(f"\nRESULT: config channel found on "
           f"{', '.join(sorted({t for t, _ in config_channels}))}.")
 
     # Finding the collection isn't proof the firmware answers on it, so
     # actually talk to it: a ping that gets ACKed is the real test.
     for t, d in config_channels:
-        print(f"\nProva di comunicazione reale su {t}...")
+        print(f"\nTrying to actually talk to it over {t}...")
         try:
             from send_image import AtkDotScreen
             with AtkDotScreen(vid=ATK_VID, pid=d["product_id"]) as screen:
                 screen.send_ping()
-            print(f"  OK: ping confermato (ACK). Lo schermino e' pilotabile via {t}.")
+            print(f"  OK: ping acknowledged (ACK). The screen is drivable over {t}.")
         except Exception as exc:
-            print(f"  FALLITO: {exc}")
-            print(f"  Il canale esiste ma non risponde via {t}.")
+            print(f"  FAILED: {exc}")
+            print(f"  The channel exists but does not answer over {t}.")
             return 3
     return 0
 

@@ -139,7 +139,7 @@ class AtkDotScreen:
         import hid  # imported lazily: not installed/needed for --selftest
 
         if pid is None:
-            raise ValueError("pid richiesto (trova il PID con find_device.py o Device Manager)")
+            raise ValueError("pid is required (find it with find_device.py or Device Manager)")
 
         candidates = [
             d for d in hid.enumerate(vid, pid)
@@ -147,8 +147,8 @@ class AtkDotScreen:
         ]
         if not candidates:
             raise RuntimeError(
-                "Nessuna interfaccia con usagePage=0xFF60/usage=0x61 trovata per questo VID/PID. "
-                "Esegui find_device.py per controllare le interfacce disponibili."
+                "No interface with usagePage=0xFF60/usage=0x61 found for this VID/PID. "
+                "Run find_device.py to see which interfaces are available."
             )
 
         self._device = hid.device()
@@ -186,7 +186,7 @@ class AtkDotScreen:
         # the wire.
         n = self._device.write(b"\x00" + report)
         if n < 0:
-            raise RuntimeError(f"device.write() ha restituito errore ({n}) per {label}")
+            raise RuntimeError(f"device.write() returned an error ({n}) for {label}")
         cmd = report[1]
         resp = None
         for _ in range(attempts):
@@ -198,10 +198,10 @@ class AtkDotScreen:
             if resp[0] == MAGIC and resp[1] == cmd and resp[7] == 0x55:
                 return resp
         raise RuntimeError(
-            f"Nessun ACK valido ricevuto per il pacchetto {label} entro {attempts} tentativi "
-            f"(ultima risposta: {bytes(resp).hex() if resp else 'nessuna'}). "
-            "Mi fermo qui invece di continuare alla cieca - "
-            "il device potrebbe non essere nello stato atteso."
+            f"No valid ACK received for packet {label} within {attempts} attempts "
+            f"(last response: {bytes(resp).hex() if resp else 'none'}). "
+            "Stopping here rather than carrying on blind - "
+            "the device may not be in the state we expect."
         )
 
     def send_ping(self):
@@ -238,12 +238,12 @@ def main():
         sys.exit(0 if selftest() else 1)
 
     if not args.image or args.pid is None:
-        parser.error("serve un'immagine e --pid (trova il PID con find_device.py o Device Manager)")
+        parser.error("an image and --pid are required (find the PID with find_device.py or Device Manager)")
 
     buf = image_to_pixel_buffer(args.image)
     with AtkDotScreen(vid=args.vid, pid=args.pid) as screen:
         screen.show_image(buf)
-    print(f"Inviata immagine 6x6 ({len(buf)} byte), tutti i pacchetti confermati (ACK).")
+    print(f"Sent 6x6 image ({len(buf)} bytes), every packet acknowledged (ACK).")
 
 
 if __name__ == "__main__":
