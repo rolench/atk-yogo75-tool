@@ -1,0 +1,13 @@
+# Runtime state: claim/session registry, no-device marker, hook trace log.
+# Machine-specific and recreated on the fly.
+.state/
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Exploration harness deps (19 MB); package.json + explore.js are enough
+webhid-harness/node_modules/
+
+# Output generato dall'harness di esplorazione
+webhid-harness/screenshots/
