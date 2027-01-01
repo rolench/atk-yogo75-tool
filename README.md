@@ -16,7 +16,7 @@ hardware** on Linux over USB.
 | Screen: image / solid / clear / animate / get | ✅ tested on hardware |
 | Backlight: get / set (mode, brightness, colour, speed) | ✅ tested on hardware |
 | Per-key custom lighting + host-computed animations | ✅ tested on hardware |
-| WSL (bridge) backend | ✅ tested on hardware (`screen image`/`clear` not yet run) |
+| WSL (bridge) backend | ✅ tested on hardware |
 | Windows (hidapi) backend | ✅ `info`, `devices`, `keys`, `screen get` tested on hardware |
 | macOS (hidapi) backend | ⚙️ implemented, not tested |
 | Macros (read/write, key binding) | 🚧 read works; write/binding not yet tested |
