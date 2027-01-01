@@ -1,0 +1,5 @@
+# ATK Yogo 75 Pro — canale HID vendor (interfaccia 01, usage page 0xFF60).
+# Concede all'utente loggato localmente accesso in lettura/scrittura al nodo
+# hidraw del canale vendor, su QUALSIASI porta USB, in automatico ad ogni
+# collegamento. Le interfacce tastiera/mouse (00, 02) non vengono toccate.
+SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="373b", ENV{ID_MODEL_ID}=="119b", ENV{ID_USB_INTERFACE_NUM}=="01", TAG+="uaccess"

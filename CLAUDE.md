@@ -1,68 +1,77 @@
 # CLAUDE.md
 
-Instructions for Claude Code working on this repo. `README.md` is the full
-documentation (protocol, hooks, measurements); this file only carries what
-you need in order to work here without breaking anything.
+Instructions for Claude Code working on this repo. `README.md` is the user-facing
+overview; this file carries what you need to work here without breaking anything.
 
 ## What this is
 
-A toolkit for driving the 6x6 dot-matrix screen on the ATK Yogo 75 Pro
-keyboard, and animating it from Claude Code hooks. The HID protocol was
-reverse-engineered from real Wireshark captures and is **confirmed on
-hardware**; don't reinvent it, it is documented in `docs/00_plan.md`.
+`atk`, a cross-platform CLI that drives the ATK Yogo 75 Pro over its vendor HID
+channel (USB interface 1, usagePage `0xFF60`): the 6×6 screen, the per-key RGB
+backlight, device info/backup, and macros. The protocol was reverse-engineered
+clean-room from the ATK HUB v3 bundle and firmware 1.26, and is **confirmed on
+hardware** (Linux, cable). Don't reinvent it — `protocol.py` and `device.py` are
+the reference. The package lives in `src/atk_yogo/`.
 
-## The constraint that explains most of the architecture
-
-The keyboard is a **Windows** device, but Claude Code runs in **WSL**, which
-has neither USB passthrough nor a Bluetooth stack. Therefore:
-
-- scripts that talk to the keyboard must run under `python.exe` (Windows
-  Python), not WSL's `python3` — from WSL, pass the path converted with
-  `wslpath -w`;
-- `pip install hidapi Pillow` has to happen on the **Windows** Python.
-
+Run it:
 ```bash
-python.exe scripts/check_channel.py          # is the channel reachable?
-python.exe scripts/atk_anim.py rainbow --duration 3
-cd scripts && python.exe send_image.py --selftest   # verifies the protocol, no hardware needed
+PYTHONPATH=src uv run --with click --with Pillow python -m atk_yogo info
+uv run --with pytest --with click --with Pillow python -m pytest    # tests
+uv run --with ruff ruff check src tests                             # lint
 ```
+
+## Transport: one CLI, three backends
+
+`transport.open_first()` picks by platform, and the layers above never care which:
+
+- **Linux** → `/dev/hidraw` (found by report descriptor `0xFF60`, not a fixed
+  number). Root-only by default: `setfacl` or the `packaging/` udev rule.
+- **Windows / macOS** → `HidapiTransport` (the `hid` package).
+- **WSL** → `WslBridgeTransport`: WSL has no USB-HID access, so it runs
+  `_winbridge.py` under Windows `python.exe` and relays raw 64-byte packets over
+  stdio. All logic (and file reads) stay in WSL; no path translation. Needs `hid`
+  on **Windows** Python. **usbipd is deliberately not used** — it would detach the
+  keyboard from Windows.
 
 ## Things that look like bugs but aren't
 
-- **An ACK does not prove anything is visible.** The firmware acknowledges
-  packets even with the screen off. If "nothing shows up", check in ATK HUB:
-  screen brightness > 0, and the LED matrix preset set to "Custom". In the
-  other 12 presets the firmware ignores our buffer.
-- **Bluetooth does not work, and that is final.** The keyboard exposes no
-  vendor collection over BLE HID-over-GATT (ATK HUB itself confirms this by
-  requiring a cable). The hooks stay silent on purpose.
-- **One running animation = two `python.exe` processes.** The WindowsApps
-  alias leaves a stub as the parent. Counting them naively makes it look
-  like preemption is broken.
-- **Over BLE, Windows reports the device as `0000:0000`**, not with ATK's
-  VID `0x373B`. Filtering on VID alone concludes "keyboard not found" while
-  it is happily typing.
+- **An ACK proves nothing is visible.** The firmware ACKs packets with the
+  display off. To see output: brightness > 0 **and** the right mode (screen Custom
+  `6`, keys Custom `253`). `device.py` sets the mode where it matters.
+- **Config writes apply asynchronously**, and the read-back buffer (`0x14`) is
+  only refreshed when a new session (`0x10`) is opened — a different buffer from
+  where `0x15` writes. So a read right after a write can show the old value;
+  `write_function_block` re-opens the session and settles before returning. Don't
+  remove that.
+- **`colorful` must be 1** for multi-colour effects; with 0 they render single-
+  colour (often white).
+- **Screen mode is forced to 0 when its brightness is 0** — you cannot hold a
+  screen effect at zero brightness. Irrelevant visually (it's off either way).
+- **Flash wear**: the screen *image* (`0x3B`) writes flash and persists — static
+  images only. Screen animation (`0x3C`) and per-key writes (`0x23`) are volatile,
+  no wear — animate freely.
+- **Bluetooth does not work, full stop**: no vendor collection over BLE (ATK HUB
+  requires a cable). Over BLE Windows even reports the device as `0000:0000`.
 
 ## Working rules
 
-- **Measure, don't estimate.** Every number in the README comes from a real
-  measurement on this machine. If you add a performance claim, measure it.
-- **Careful not to brick the screen.** A bug in the sequence counter once
-  locked it up (fix: factory reset, `FN+ESC+Backspace` for 5 seconds).
-  `send_image.py` verifies an ACK for every packet and stops at the first
-  anomaly: do not work around that check.
-- **Hooks must never break the session**: always detached, always `exit 0`,
-  never anything on stdout (on some events it would land in the model's
-  context, and a non-zero exit would send stderr to the model).
-- **No personal absolute paths**: `hooks/atk-hook.sh` resolves itself
-  relative to its own location. The only path to adapt is the one inside
-  `~/.claude/settings.json`.
-- **Captures go in as `.pcap`, not `.pcapng`**: a pcapng header embeds the
-  capturing machine's CPU model and OS build.
+- **Never send the destructive opcodes.** `protocol.FORBIDDEN` blocks factory
+  reset (`0x31`) and the bootloader range (`0xA0`–`0xC3`); keep it that way. Also
+  never send out-of-range offsets (the firmware has OOB-write bugs on some
+  handlers). Recovery if the screen locks up: factory reset `FN`+`ESC`+`Backspace`
+  ~5 s.
+- **Measure, don't estimate.** Any performance claim must come from a real
+  measurement on hardware.
+- **Every write is ACK-checked and stops at the first anomaly.** Don't add blind
+  writes or work around the ACK check.
+- **Detailed protocol / firmware / security notes live in the maintainer's
+  Obsidian vault, not in this repo.** Don't add long design docs under `docs/`;
+  keep code comments tight and put the deep notes in the vault.
+- **No personal absolute paths** in committed files.
+- **Captures go in as `.pcap`, not `.pcapng`** (a pcapng header embeds the host's
+  CPU model and OS build).
+- Commit/push only when asked.
 
-## Diagnostics
+## Legacy
 
-`touch .state/debug` turns on hook tracing into `.state/hook.log`
-(`timestamp event animation session`). It exists to answer "which event lit
-the screen up?", since by the time you notice an animation the hook that
-fired it is long gone.
+`scripts/`, `hooks/` and `docs/` are the earlier Windows/WSL script toolkit, kept
+for reference and being migrated onto this CLI. New work goes in `src/atk_yogo/`.
