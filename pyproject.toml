@@ -1,0 +1,55 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "atk-yogo-tool"
+dynamic = ["version"]
+description = "An agent-friendly CLI to control the ATK Yogo 75 Pro keyboard: 6x6 dot-matrix screen, backlight and macros over USB HID (unofficial)."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+authors = [{ name = "Lorenzo Magnanelli" }]
+keywords = ["atk", "yogo", "keyboard", "hid", "led-matrix", "backlight", "cli", "agents", "claude-code"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: End Users/Desktop",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: Utilities",
+  "Typing :: Typed",
+]
+dependencies = [
+  "click>=8.1",
+  "Pillow>=10.0",
+]
+
+[project.optional-dependencies]
+# hidapi backend for Windows/macOS; on Linux the native hidraw backend is used.
+hidapi = ["hid>=1.0.5"]
+
+[project.scripts]
+atk = "atk_yogo.__main__:main"
+
+[project.urls]
+Homepage = "https://github.com/rolench/atk-yogo75-tool"
+Issues = "https://github.com/rolench/atk-yogo75-tool/issues"
+
+[dependency-groups]
+dev = [
+  "pytest>=8.2",
+  "ruff>=0.6",
+  "mypy>=1.11",
+]
+
+[tool.hatch.version]
+path = "src/atk_yogo/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/atk_yogo"]
+
+[tool.ruff]
+line-length = 100
