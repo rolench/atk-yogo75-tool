@@ -1,21 +1,30 @@
 """Finding and talking to the vendor HID interface.
 
-On Linux the vendor channel is a ``/dev/hidraw*`` node; we pick it by reading
-its report descriptor from sysfs and matching the ``0xFF60`` usage page, rather
-than trusting a fixed ``hidrawN`` number (which changes on replug). The same
-node exposes neither keystrokes nor the mouse — only the configuration channel.
+Three backends, picked automatically by :func:`open_first`:
 
-A hidapi backend is provided too, for Windows/macOS, but it is optional.
+* **Linux** — a ``/dev/hidraw*`` node, chosen by reading its report descriptor
+  from sysfs and matching the ``0xFF60`` usage page (not a fixed ``hidrawN``
+  number, which changes on replug). No extra dependency.
+* **Windows / macOS** — :class:`HidapiTransport`, via the ``hid`` (hidapi)
+  package, the same way the old Windows scripts did it.
+* **WSL** — :class:`WslBridgeTransport`. WSL cannot see USB HID, so it launches a
+  tiny helper under Windows ``python.exe`` (:mod:`atk_yogo._winbridge`, which
+  only needs ``hid``) and relays raw 64-byte packets over a pipe. All the real
+  logic stays in WSL, so image/GIF paths need no translation — only bytes cross.
+
+In every case the node exposes neither keystrokes nor the mouse, only the
+vendor configuration channel.
 """
 
 from __future__ import annotations
 
 import glob
 import os
+import sys
 from dataclasses import dataclass
 from typing import Self
 
-from atk_yogo.protocol import REPORT_SIZE, VENDOR_ID
+from atk_yogo.protocol import REPORT_SIZE, USAGE, USAGE_PAGE, VENDOR_ID
 
 # The descriptor bytes that open the vendor collection: Usage Page 0xFF60,
 # Usage 0x61 (06 60 FF 09 61). Matching this is how we tell interface 1 apart.
@@ -162,13 +171,194 @@ class HidrawTransport:
         return data or None
 
 
-def open_first(timeout_ms: int = 1000) -> HidrawTransport:
-    """Open the first available vendor node, with a helpful error if there is none."""
-    nodes = find_vendor_nodes()
-    if not nodes:
-        raise NoDeviceError(
-            "no ATK vendor HID interface found (usagePage 0xFF60). Is the keyboard "
-            "connected by cable or 2.4 GHz dongle, and switched off Bluetooth? "
-            "Over Bluetooth this channel does not exist."
-        )
-    return HidrawTransport(nodes[0].path, timeout_ms=timeout_ms)
+_NO_DEVICE_MSG = (
+    "no ATK vendor HID interface found (usagePage 0xFF60). Is the keyboard "
+    "connected by cable or 2.4 GHz dongle, and switched off Bluetooth? "
+    "Over Bluetooth this channel does not exist."
+)
+
+
+class HidapiTransport:
+    """Blocking read/write via the ``hid`` (hidapi) package — Windows and macOS.
+
+    Mirrors the Linux backend's interface. Writes prepend the 0x00 report-id byte
+    that hidapi wants for unnumbered reports; reads return the 64-byte report or
+    ``None`` on timeout. The ``hid`` package is imported lazily so Linux users
+    never need it.
+    """
+
+    def __init__(self, timeout_ms: int = 1000, vendor_id: int = VENDOR_ID):
+        self.timeout_ms = timeout_ms
+        self.vendor_id = vendor_id
+        self._dev: object | None = None
+
+    def __enter__(self) -> Self:
+        self.open()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def open(self) -> None:
+        try:
+            import hid
+        except ImportError as exc:
+            raise TransportError(
+                "the 'hid' package (hidapi) is required on this platform; "
+                "install it with 'pip install hidapi'"
+            ) from exc
+        candidates = [
+            d for d in hid.enumerate(self.vendor_id, 0)
+            if d.get("usage_page") == USAGE_PAGE and d.get("usage") == USAGE
+        ]
+        if not candidates:
+            raise NoDeviceError(_NO_DEVICE_MSG)
+        dev = hid.device()
+        dev.open_path(candidates[0]["path"])
+        dev.set_nonblocking(0)
+        self._dev = dev
+        while dev.read(REPORT_SIZE, timeout_ms=20):  # drain queued reports
+            pass
+
+    def close(self) -> None:
+        if self._dev is not None:
+            self._dev.close()
+            self._dev = None
+
+    def write(self, report: bytes) -> None:
+        if self._dev is None:
+            raise TransportError("transport not open")
+        n = self._dev.write(b"\x00" + report)
+        if n is not None and n < 0:
+            raise TransportError(f"hidapi write error ({n})")
+
+    def read(self, timeout_ms: int | None = None) -> bytes | None:
+        if self._dev is None:
+            raise TransportError("transport not open")
+        t = self.timeout_ms if timeout_ms is None else timeout_ms
+        data = self._dev.read(REPORT_SIZE, timeout_ms=t)
+        return bytes(data) if data else None
+
+
+class WslBridgeTransport:
+    """Relay packets to the keyboard through a helper run under Windows python.exe.
+
+    WSL has no USB-HID access, so the bytes are forwarded to
+    :mod:`atk_yogo._winbridge` (started with ``python.exe``), which opens the
+    device via hidapi on the Windows side. Only ``hid`` needs to be installed on
+    Windows Python; everything else runs in WSL.
+    """
+
+    def __init__(self, timeout_ms: int = 1000):
+        self.timeout_ms = timeout_ms
+        self._proc: object | None = None
+
+    def __enter__(self) -> Self:
+        self.open()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def open(self) -> None:
+        import subprocess
+
+        script = os.path.join(os.path.dirname(__file__), "_winbridge.py")
+        try:
+            win_path = subprocess.check_output(["wslpath", "-w", script], text=True).strip()
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise TransportError(f"cannot map the bridge path for Windows: {exc}") from exc
+        try:
+            proc = subprocess.Popen(
+                ["python.exe", win_path],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            )
+        except OSError as exc:
+            raise TransportError(
+                "cannot launch Windows 'python.exe' from WSL; is Windows interop "
+                "enabled and Python installed on Windows?"
+            ) from exc
+        self._proc = proc
+        ready = proc.stdout.read(1) if proc.stdout else b""
+        if ready != b"\x01":
+            err = (proc.stderr.read().decode(errors="replace").strip()
+                   if proc.stderr else "")
+            self.close()
+            if "hid" in err and "install" in err:
+                raise TransportError(err)
+            raise NoDeviceError(err or _NO_DEVICE_MSG)
+
+    def close(self) -> None:
+        proc = self._proc
+        if proc is None:
+            return
+        self._proc = None
+        try:
+            if proc.stdin:
+                proc.stdin.write(b"Q")
+                proc.stdin.flush()
+                proc.stdin.close()
+        except OSError:
+            pass
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+
+    def write(self, report: bytes) -> None:
+        if self._proc is None or self._proc.stdin is None:
+            raise TransportError("bridge not open")
+        try:
+            self._proc.stdin.write(b"W" + report)
+            self._proc.stdin.flush()
+        except OSError as exc:
+            raise TransportError(f"bridge write failed: {exc}") from exc
+
+    def read(self, timeout_ms: int | None = None) -> bytes | None:
+        if self._proc is None or self._proc.stdin is None or self._proc.stdout is None:
+            raise TransportError("bridge not open")
+        t = max(0, min(65535, int(self.timeout_ms if timeout_ms is None else timeout_ms)))
+        try:
+            self._proc.stdin.write(b"R" + bytes((t & 0xFF, (t >> 8) & 0xFF)))
+            self._proc.stdin.flush()
+            length = self._proc.stdout.read(1)
+        except OSError as exc:
+            raise TransportError(f"bridge read failed: {exc}") from exc
+        if not length or length[0] == 0:
+            return None
+        return self._read_exact(self._proc.stdout, length[0])
+
+    @staticmethod
+    def _read_exact(stream: object, n: int) -> bytes | None:
+        buf = b""
+        while len(buf) < n:
+            chunk = stream.read(n - len(buf))
+            if not chunk:
+                return buf or None
+            buf += chunk
+        return buf
+
+
+def _is_wsl() -> bool:
+    if os.environ.get("WSL_DISTRO_NAME") or os.environ.get("WSL_INTEROP"):
+        return True
+    try:
+        with open("/proc/version") as fh:
+            return "microsoft" in fh.read().lower()
+    except OSError:
+        return False
+
+
+def open_first(timeout_ms: int = 1000) -> HidrawTransport | HidapiTransport | WslBridgeTransport:
+    """Open the right backend for this platform, erroring clearly if none fits.
+
+    WSL -> Windows bridge; native Linux -> hidraw; Windows/macOS -> hidapi.
+    """
+    if _is_wsl():
+        return WslBridgeTransport(timeout_ms=timeout_ms)
+    if sys.platform.startswith("linux"):
+        nodes = find_vendor_nodes()
+        if not nodes:
+            raise NoDeviceError(_NO_DEVICE_MSG)
+        return HidrawTransport(nodes[0].path, timeout_ms=timeout_ms)
+    return HidapiTransport(timeout_ms=timeout_ms)
