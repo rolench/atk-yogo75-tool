@@ -12,9 +12,10 @@ key counts, top to bottom:
     row 4  shift row     shift Z..M , . / shift up pgdn  14
     row 5  bottom row    ctrl opt cmd space ... arrows   10
 
-That is 84 LEDs. Each LED gets a normalised position ``(xn, yn)`` in ``0..1`` and
-an approximate board position ``(ax, ay)`` (each row stretched to a common width)
-so geometric effects line up across rows of different length.
+That is 84 LEDs. Key widths are in standard key units (1u = one letter key), read
+off a photo of the board; every row adds up to exactly 16u. Each LED gets the
+centre of its key as ``(ax, ay)`` in units on the 16x6 board, and the same point
+normalised to ``0..1`` as ``(xn, yn)``.
 
 Effects are pure: ``effect(t, layout) -> list[(r, g, b)]`` of length ``NLED``,
 with ``t`` the elapsed time in seconds. They carry no I/O, so they are unit
@@ -26,25 +27,63 @@ from __future__ import annotations
 import colorsys
 import math
 
-#: Key count per physical row, top to bottom.
-ROWS = (16, 15, 15, 14, 14, 10)
+#: Every key as (name, width in units), in LED order, top row first.
+KEY_ROWS: tuple[tuple[tuple[str, float], ...], ...] = (
+    (("esc", 1), ("f1", 1), ("f2", 1), ("f3", 1), ("f4", 1), ("f5", 1), ("f6", 1),
+     ("f7", 1), ("f8", 1), ("f9", 1), ("f10", 1), ("f11", 1), ("f12", 1), ("pri", 1),
+     ("ins", 1), ("del", 1)),
+    (("grave", 1), ("1", 1), ("2", 1), ("3", 1), ("4", 1), ("5", 1), ("6", 1), ("7", 1),
+     ("8", 1), ("9", 1), ("0", 1), ("minus", 1), ("equal", 1), ("backspace", 2),
+     ("home", 1)),
+    (("tab", 1.5), ("q", 1), ("w", 1), ("e", 1), ("r", 1), ("t", 1), ("y", 1), ("u", 1),
+     ("i", 1), ("o", 1), ("p", 1), ("lbracket", 1), ("rbracket", 1), ("backslash", 1.5),
+     ("end", 1)),
+    (("caps", 1.75), ("a", 1), ("s", 1), ("d", 1), ("f", 1), ("g", 1), ("h", 1), ("j", 1),
+     ("k", 1), ("l", 1), ("semicolon", 1), ("quote", 1), ("enter", 2.25), ("pgup", 1)),
+    (("lshift", 2.25), ("z", 1), ("x", 1), ("c", 1), ("v", 1), ("b", 1), ("n", 1), ("m", 1),
+     ("comma", 1), ("period", 1), ("slash", 1), ("rshift", 1.75), ("up", 1), ("pgdn", 1)),
+    (("lctrl", 1.25), ("lopt", 1.25), ("lcmd", 1.25), ("space", 6.25), ("rcmd", 1),
+     ("fn", 1), ("ropt", 1), ("left", 1), ("down", 1), ("right", 1)),
+)
 
-#: Board aspect used for (ax, ay): ~16 wide by 6 tall.
+#: Other accepted spellings -> key name.
+ALIASES = {
+    "`": "grave", "-": "minus", "=": "equal", "[": "lbracket", "]": "rbracket",
+    "\\": "backslash", ";": "semicolon", "'": "quote", ",": "comma", ".": "period",
+    "/": "slash", " ": "space", "escape": "esc", "delete": "del", "insert": "ins",
+    "prtsc": "pri", "print": "pri", "return": "enter", "capslock": "caps",
+    "pageup": "pgup", "pagedown": "pgdn", "shift": "lshift", "ctrl": "lctrl",
+    "opt": "lopt", "alt": "lopt", "lalt": "lopt", "ralt": "ropt",
+    "cmd": "lcmd", "win": "lcmd", "lwin": "lcmd", "rwin": "rcmd",
+}
+
+KEY_NAMES: tuple[str, ...] = tuple(name for row in KEY_ROWS for name, _ in row)
+_INDEX = {name: i for i, name in enumerate(KEY_NAMES)}
+
 _BOARD_W = 16.0
-_BOARD_H = 6.0
+_BOARD_H = float(len(KEY_ROWS))
 
 Layout = list[tuple[float, float, float, float]]  # (xn, yn, ax, ay) per LED
 
 
 def _build() -> Layout:
     out: Layout = []
-    nrows = len(ROWS)
-    for r, n in enumerate(ROWS):
-        for c in range(n):
-            xn = c / (n - 1) if n > 1 else 0.5
-            yn = r / (nrows - 1)
-            out.append((xn, yn, xn * _BOARD_W, yn * _BOARD_H))
+    for r, row in enumerate(KEY_ROWS):
+        left = 0.0
+        for _name, width in row:
+            ax, ay = left + width / 2, r + 0.5
+            out.append((ax / _BOARD_W, ay / _BOARD_H, ax, ay))
+            left += width
     return out
+
+
+def key_index(name: str) -> int:
+    """LED index of a key name or alias (case-insensitive). ValueError if unknown."""
+    key = name.lower() if name == " " else name.strip().lower()
+    key = ALIASES.get(key, key)
+    if key not in _INDEX:
+        raise ValueError(f"unknown key {name!r}; keys are: {', '.join(KEY_NAMES)}")
+    return _INDEX[key]
 
 
 LAYOUT: Layout = _build()
@@ -92,7 +131,7 @@ def rain(t: float, layout: Layout) -> list[tuple[int, int, int]]:
     """Green drops falling down each column (Matrix-style)."""
     out = []
     for _xn, _yn, ax, ay in layout:
-        col = round(ax)
+        col = int(ax)
         drop = (t * 5.0 + col * 0.9) % 7.0
         d = ay - (drop - 1.0)
         v = math.exp(-(d * d) * 1.5) if d >= -0.5 else 0.0
