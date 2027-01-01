@@ -3,7 +3,7 @@
 WSL cannot open USB HID devices, so it runs this module with Windows ``python.exe``
 and relays raw packets over stdio. All the real logic stays in WSL; this only
 opens the vendor interface with hidapi and shuttles bytes. The only dependency it
-needs on Windows Python is the ``hid`` package.
+needs on Windows Python is the ``hidapi`` package (imported as ``hid``).
 
 Binary stdio protocol (little-endian), request -> reply:
 
@@ -15,10 +15,13 @@ Binary stdio protocol (little-endian), request -> reply:
 
 On start it writes a single ready byte ``0x01`` once the device is open, or a
 message to stderr and a non-zero exit if it cannot open it.
+
+With ``--list`` it instead prints the vendor interfaces as a JSON array and exits.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 
@@ -56,7 +59,7 @@ def main() -> int:
     try:
         import hid
     except ImportError:
-        err.write("atk bridge: the 'hid' package is not installed on Windows "
+        err.write("atk bridge: the 'hidapi' package is not installed on Windows "
                    "Python. Run: pip install hidapi\n")
         err.flush()
         return 2
@@ -65,6 +68,19 @@ def main() -> int:
         d for d in hid.enumerate(VENDOR_ID, 0)
         if d.get("usage_page") == USAGE_PAGE and d.get("usage") == USAGE
     ]
+    if "--list" in sys.argv[1:]:
+        nodes = [
+            {
+                "path": os.fsdecode(d["path"]),
+                "vendor_id": d["vendor_id"],
+                "product_id": d["product_id"],
+                "product": d.get("product_string") or "",
+            }
+            for d in candidates
+        ]
+        out.write(json.dumps(nodes).encode("ascii"))
+        out.flush()
+        return 0
     if not candidates:
         err.write("atk bridge: no ATK vendor interface (usagePage 0xFF60) found "
                   "on Windows. Is the keyboard connected by cable or dongle?\n")

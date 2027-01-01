@@ -16,7 +16,9 @@ hardware** on Linux over USB.
 | Screen: image / solid / clear / animate / get | ✅ tested on hardware |
 | Backlight: get / set (mode, brightness, colour, speed) | ✅ tested on hardware |
 | Per-key custom lighting + host-computed animations | ✅ tested on hardware |
-| Windows (hidapi) and WSL (bridge) backends | ⚙️ implemented, testing pending |
+| WSL (bridge) backend | ✅ tested on hardware (`screen image`/`clear` not yet run) |
+| Windows (hidapi) backend | ✅ `info`, `devices`, `keys`, `screen get` tested on hardware |
+| macOS (hidapi) backend | ⚙️ implemented, not tested |
 | Macros (read/write, key binding) | 🚧 read works; write/binding not yet tested |
 
 ## How it connects
@@ -27,8 +29,8 @@ The keyboard exposes a vendor configuration channel on **USB interface 1**
 | Platform | Backend | Extra dependency |
 |---|---|---|
 | **Linux** | `/dev/hidraw` (found by report descriptor) | none |
-| **Windows / macOS** | hidapi (`hid` package) | `pip install hidapi` |
-| **WSL** | bridge: logic runs in WSL, raw packets relayed to a helper under Windows `python.exe` | `hid` on **Windows** Python |
+| **Windows / macOS** | hidapi | `hidapi` (not the `hid` package) |
+| **WSL** | bridge: logic runs in WSL, raw packets relayed to a helper under Windows `python.exe` | `hidapi` on **Windows** Python |
 
 > **Bluetooth is not supported**, and that is final: over BLE the keyboard exposes
 > only the standard HID/Battery services — the vendor channel does not exist there
@@ -39,7 +41,7 @@ The keyboard exposes a vendor configuration channel on **USB interface 1**
 ```bash
 # from the repo root
 pip install .            # Linux
-pip install .[hidapi]    # Windows / macOS (adds the hid backend)
+pip install .[hidapi]    # Windows / macOS (adds the hidapi backend)
 ```
 
 On **Linux** the `/dev/hidraw` node is root-only by default. Grant access either
@@ -57,7 +59,9 @@ sudo udevadm control --reload-rules && sudo udevadm trigger
 
 On **WSL**: run `pip install hidapi` in the **Windows** Python (not in WSL),
 connect the keyboard to Windows, then use `atk` from WSL as usual — it starts the
-Windows helper for you.
+Windows helper for you. `atk devices` checks the setup. If it says "Python was not
+found", `python.exe` is only the Microsoft Store placeholder: install Python on
+Windows, then reopen the WSL terminal so it picks up the new `PATH`.
 
 ## Usage
 

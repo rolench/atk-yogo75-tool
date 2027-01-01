@@ -45,7 +45,7 @@ class NoDeviceError(TransportError):
 
 @dataclass(frozen=True)
 class HidNode:
-    path: str  # /dev/hidrawN
+    path: str  # /dev/hidrawN, or the hidapi path on Windows/macOS
     vendor_id: int
     product_id: int
     product: str
@@ -204,7 +204,7 @@ class HidapiTransport:
             import hid
         except ImportError as exc:
             raise TransportError(
-                "the 'hid' package (hidapi) is required on this platform; "
+                "the 'hidapi' package is required on this platform; "
                 "install it with 'pip install hidapi'"
             ) from exc
         candidates = [
@@ -347,6 +347,51 @@ def _is_wsl() -> bool:
             return "microsoft" in fh.read().lower()
     except OSError:
         return False
+
+
+def _hidapi_nodes() -> list[HidNode]:
+    try:
+        import hid
+    except ImportError as exc:
+        raise TransportError(
+            "the 'hidapi' package is required on this platform; "
+            "install it with 'pip install hidapi'"
+        ) from exc
+    return [
+        HidNode(os.fsdecode(d["path"]), d["vendor_id"], d["product_id"],
+                d.get("product_string") or "")
+        for d in hid.enumerate(VENDOR_ID, 0)
+        if d.get("usage_page") == USAGE_PAGE and d.get("usage") == USAGE
+    ]
+
+
+def _wsl_nodes() -> list[HidNode]:
+    import json
+    import subprocess
+
+    script = os.path.join(os.path.dirname(__file__), "_winbridge.py")
+    try:
+        win_path = subprocess.check_output(["wslpath", "-w", script], text=True).strip()
+        res = subprocess.run(["python.exe", win_path, "--list"], check=False,
+                             stdin=subprocess.DEVNULL, capture_output=True, timeout=15)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise TransportError(f"cannot run the Windows bridge: {exc}") from exc
+    if res.returncode != 0:
+        err = res.stderr.decode(errors="replace").strip()
+        raise TransportError(err or f"Windows bridge exited with {res.returncode}")
+    try:
+        return [HidNode(**n) for n in json.loads(res.stdout)]
+    except (ValueError, TypeError) as exc:
+        raise TransportError("unexpected output from the Windows bridge") from exc
+
+
+def list_nodes() -> list[HidNode]:
+    """Vendor interfaces on this platform, using the same choice as open_first."""
+    if _is_wsl():
+        return _wsl_nodes()
+    if sys.platform.startswith("linux"):
+        return find_vendor_nodes()
+    return _hidapi_nodes()
 
 
 def open_first(timeout_ms: int = 1000) -> HidrawTransport | HidapiTransport | WslBridgeTransport:

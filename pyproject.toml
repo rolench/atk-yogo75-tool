@@ -29,7 +29,9 @@ dependencies = [
 
 [project.optional-dependencies]
 # hidapi backend for Windows/macOS; on Linux the native hidraw backend is used.
-hidapi = ["hid>=1.0.5"]
+# The PyPI package is "hidapi" (it provides the "hid" module); the package named
+# "hid" is a different one, with another API and no bundled DLL.
+hidapi = ["hidapi>=0.14"]
 
 [project.scripts]
 atk = "atk_yogo.__main__:main"

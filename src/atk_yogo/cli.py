@@ -22,7 +22,7 @@ from atk_yogo.transport import (
     NoDeviceError,
     PermissionErrorHint,
     TransportError,
-    find_vendor_nodes,
+    list_nodes,
     open_first,
 )
 
@@ -94,7 +94,10 @@ def cli(as_json: bool | None, debug: bool) -> None:
 @cli.command()
 def devices() -> None:
     """List the vendor HID nodes found (diagnostic)."""
-    nodes = [{"path": n.path, "product": n.product} for n in find_vendor_nodes()]
+    try:
+        nodes = [{"path": n.path, "product": n.product} for n in list_nodes()]
+    except TransportError as exc:
+        _fail(str(exc), 2)
     _emit(nodes, human="\n".join(f"{n['path']}  {n['product']}" for n in nodes) or "(none)")
 
 
