@@ -16,7 +16,7 @@ from typing import Any
 import click
 
 from atk_yogo import __version__, codec, keylayout
-from atk_yogo.device import AtkYogo
+from atk_yogo.device import DEFAULT_KEY_BRIGHTNESS, AtkYogo
 from atk_yogo.protocol import ProtocolError
 from atk_yogo.transport import (
     NoDeviceError,
@@ -85,6 +85,7 @@ def cli(as_json: bool | None, debug: bool) -> None:
           atk screen get --out shot.png
           atk keys animate plasma
           atk keys set --color '#00ff88'
+          atk keys set --key esc --color '#ff0000'
           atk backlight get
     """
     _state["json"] = as_json
@@ -214,23 +215,45 @@ def keys() -> None:
 
 
 @keys.command("set")
-@click.option("--color", help="Hex colour for all keys, e.g. '#00ff88' (default white).")
-@click.option("--brightness", type=click.IntRange(1, 255), default=80, show_default=True)
-@click.option("--off", "turn_off", is_flag=True, help="Turn the backlight off instead.")
-def keys_set(color: str | None, brightness: int, turn_off: bool) -> None:
-    """Light every key one colour (custom mode), or turn it --off."""
+@click.option("--key", "names", multiple=True, metavar="KEY",
+              help="Only this key, e.g. esc, w, space, lshift. Repeat for more keys.")
+@click.option("--color", help="Hex colour, e.g. '#00ff88' (default white).")
+@click.option("--brightness", type=click.IntRange(1, 255),
+              help="Default 80; with --key, the current level is kept.")
+@click.option("--off", "turn_off", is_flag=True,
+              help="Turn the backlight off; with --key, only those keys.")
+def keys_set(names: tuple[str, ...], color: str | None, brightness: int | None,
+             turn_off: bool) -> None:
+    """Light every key, or only the given --key ones, in one colour.
+
+    \b
+    With --key the other keys keep their custom colour:
+      atk keys set --key w --key a --key s --key d --color '#ff0000'
+      atk keys set --key esc --off
+    """
     rgb = (255, 255, 255)
-    if color is not None:
-        try:
+    try:
+        if color is not None:
             rgb = codec.parse_hex_color(color)
-        except ValueError as exc:
-            _fail(str(exc), 3)
+        indexes = [keylayout.key_index(n) for n in names]
+    except ValueError as exc:
+        _fail(str(exc), 3)
+    if indexes:
+        changed = [keylayout.KEY_NAMES[i] for i in indexes]
+        shown = "off" if turn_off else color or "#ffffff"
+        with _session() as dev:
+            dev.update_key_colors(dict.fromkeys(indexes, (0, 0, 0) if turn_off else rgb),
+                                  brightness=brightness)
+        _emit({"keys": changed, "color": None if turn_off else shown},
+              human=f"{', '.join(changed)}: {shown}")
+        return
     with _session() as dev:
         if turn_off:
             dev.set_backlight(brightness=0)
             _emit({"off": True}, human="backlight off")
         else:
-            dev.set_key_colors([rgb] * keylayout.NLED, set_mode=True, brightness=brightness)
+            dev.set_key_colors([rgb] * keylayout.NLED, set_mode=True,
+                               brightness=brightness or DEFAULT_KEY_BRIGHTNESS)
             _emit({"color": color or "#ffffff"}, human=f"all keys {color or '#ffffff'}")
 
 

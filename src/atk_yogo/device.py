@@ -37,6 +37,7 @@ FUNCTION_BLOCK_SIZE = 64
 SCREEN_MODE_CUSTOM = 6
 BACKLIGHT_MODE_CUSTOM = 253  # per-key custom lighting driven from our own buffer
 CUSTOM_LED_SIZE = 384  # the per-key RGB buffer: 128 LEDs x 3
+DEFAULT_KEY_BRIGHTNESS = 80
 KEY_LED_COUNT = 84  # physical keys with an LED on the YOGO 75
 
 
@@ -239,6 +240,37 @@ class AtkYogo:
             chunk = buf[off:off + protocol.MAX_CHUNK]
             self._command(Cmd.SET_CUSTOM_LED, offset=off, payload=bytes(chunk),
                           length=len(chunk))
+
+    def read_key_colors(self) -> list[tuple[int, int, int]]:
+        """Read the custom per-key buffer (cmd 0x22), at full scale.
+
+        Unlike :meth:`read_key_framebuffer` this is what we wrote, not dimmed by
+        the brightness, so it can be changed and written back.
+        """
+        self.start_session()
+        raw = bytearray()
+        for off in range(0, CUSTOM_LED_SIZE, protocol.MAX_CHUNK):
+            ln = min(protocol.MAX_CHUNK, CUSTOM_LED_SIZE - off)
+            raw += self._command(Cmd.GET_CUSTOM_LED, offset=off, length=ln)[:ln]
+        return [(raw[i], raw[i + 1], raw[i + 2]) for i in range(0, CUSTOM_LED_SIZE, 3)]
+
+    def update_key_colors(self, changes: dict[int, tuple[int, int, int]], *,
+                          brightness: int | None = None) -> None:
+        """Recolour only the given LEDs (index -> rgb), leaving the others alone.
+
+        Coming from another backlight mode there is no custom picture to keep, so
+        the other keys start dark. ``brightness=None`` keeps the current level
+        unless nothing would be visible.
+        """
+        current = self.get_backlight()
+        custom = current["mode"] == BACKLIGHT_MODE_CUSTOM
+        pixels = self.read_key_colors() if custom else [(0, 0, 0)] * (CUSTOM_LED_SIZE // 3)
+        for index, rgb in changes.items():
+            pixels[index] = rgb
+        if brightness is None and not current["brightness"]:
+            brightness = DEFAULT_KEY_BRIGHTNESS
+        self.set_key_colors(pixels, set_mode=not custom or brightness is not None,
+                            brightness=brightness)
 
     def read_key_framebuffer(self) -> list[tuple[int, int, int]]:
         """Read the live rendered per-key colours (cmd 0x34). Returns (r,g,b) list.

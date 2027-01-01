@@ -83,6 +83,8 @@ atk backlight set --mode 253 --color '#0066ff'        # 253 = per-key custom
 
 # per-key (custom mode, as a pixel grid)
 atk keys set --color '#00ff88'   # all keys one colour
+atk keys set --key w --key a --key s --key d --color '#ff0000'   # only these keys
+atk keys set --key esc --off     # turn one key off, keep the rest
 atk keys set --off
 atk keys get                     # live per-key colours
 atk keys animate plasma          # host-computed animation (Ctrl-C to stop)
@@ -103,8 +105,8 @@ do not wear the flash (per-key writes update a volatile render buffer):
 atk keys animate ripple --fps 18 --brightness 80    # --seconds 0 = loop forever
 ```
 
-The physical key map (rows of 16/15/15/14/14/10 = 84 LEDs) lives in
-`keylayout.py`; add effects there.
+The physical key map (84 LEDs, with each key's name, width and centre) lives in
+`keylayout.py`; add effects there. An unknown `--key` name prints the full list.
 
 ## Good to know
 
